@@ -1,0 +1,11 @@
+# Modello di scheda: analisi di sensibilità
+
+1. **Contesto**: scenario, valuta, unità del periodo, orizzonte (numero di periodi), prospettiva, dichiarazioni su imposte, inflazione, capitale circolante e residuo, data analisi, baseline.
+2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
+3. **Tasso di sconto**: valore (frazione per periodo), periodo, nominale/reale, stato, fonte.
+4. **Flussi base**: valori dal periodo 0, stato, fonte (riferimento, data, esaminata sì/no).
+5. **Alternative**: nome, driver, variazione, motivazione, modalità (`singola_variabile` o `congiunto`), flussi (stesso numero di periodi della base; `null` con stato `MANCANTE` se ignoti), stato, fonte.
+6. **Risultati**: VAN base; per ogni alternativa VAN e differenza dalla base, con stato non migliore dei dati di partenza; `null` quando non calcolabile.
+7. **Limiti**: ipotesi, esclusioni, avvertenze.
+
+Regole di forma: dati ignoti `null` (mai segnaposto né zero); stati dal vocabolario skills-core 0.4.0; risultati ricalcolabili con `scripts/investment.py` (`sensitivity_npv`); analisi deterministica, nessuna probabilità; nessun campo di garanzia, ammissibilità, merito creditizio, classifica o «migliore».

@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""Valida una scheda di analisi di sensibilità (VAN base e alternative) e la ricalcola con il motore.
+
+Controlla forma, coerenza e ricalcolabilità, non la bontà dell'investimento né le fonti.
+Regole: flussi, tasso e variazioni mai inventati (null se ignoti) né sostituiti con zero; tasso e flussi nello
+stesso periodo (nessuna conversione automatica); alternative con lo stesso numero di periodi della base;
+risultati uguali a quelli di scripts/investment.py (sensitivity_npv); stato dei risultati non migliore dei
+dati di partenza; analisi deterministica; nessuna garanzia, ammissibilità, merito creditizio, probabilità,
+classifica o «migliore».
+"""
+import json
+import math
+import os
+import re
+import sys
+from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import investment  # noqa: E402
+
+STATUSES = {
+    "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
+    "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
+}
+OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
+BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
+PERIODS = {"anno", "semestre", "trimestre", "mese"}
+BASES = {"nominale", "reale"}
+MODES = {"singola_variabile", "congiunto"}
+DECLARATIONS = ("taxes", "inflation", "working_capital", "residual")
+RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1}
+FORBIDDEN_KEYS = {
+    "rendimento_garantito", "garantito", "guaranteed_return", "guarantee", "garanzia", "garanzie",
+    "ammissibile", "ammissibilita", "eligible", "eligibility", "merito_creditizio", "creditworthiness",
+    "approvato", "raccomandazione", "ranking", "classifica", "best_option", "best_scenario", "best",
+    "migliore", "alternativa_migliore", "scenario_migliore", "probabilita", "probability", "probabilities",
+    "valore_atteso", "expected_value",
+}
+PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
+TOL = 1e-9
+VOC = ", ".join(sorted(STATUSES))
+OUT = ", ".join(sorted(OUTCOMES))
+
+
+def _iso(v):
+    if not isinstance(v, str) or not PARTIAL_DATE.match(v):
+        return False
+    try:
+        date.fromisoformat(v if len(v) == 10 else v + ("-01" if len(v) == 7 else "-01-01"))
+        return True
+    except ValueError:
+        return False
+
+
+def _full_date(v):
+    try:
+        date.fromisoformat(v)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _text(v):
+    return isinstance(v, str) and v.strip() != ""
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _close(a, b):
+    return abs(a - b) <= TOL * max(1.0, abs(a), abs(b))
+
+
+def _walk(node, path, errors):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if isinstance(k, str) and k.lower() in FORBIDDEN_KEYS:
+                errors.append(f"{path}.{k}: campo non ammesso (nessuna garanzia, ammissibilità, merito creditizio, probabilità, classifica o «migliore»)")
+            _walk(v, f"{path}.{k}", errors)
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            _walk(v, f"{path}[{i}]", errors)
+
+
+def _status(obj, tag, errors):
+    st = obj.get("status")
+    if st not in STATUSES:
+        errors.append(f"{tag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
+    return st
+
+
+def _check_source(obj, tag, errors):
+    src = obj.get("source")
+    status = obj.get("status")
+    if src is not None:
+        if not isinstance(src, dict) or not _text(src.get("ref")):
+            errors.append(f"{tag}.source: oggetto con ref oppure null")
+            return
+        if src.get("date") is not None and not _iso(src.get("date")):
+            errors.append(f"{tag}.source.date: data AAAA, AAAA-MM o AAAA-MM-GG oppure null")
+        if not isinstance(src.get("examined"), bool):
+            errors.append(f"{tag}.source.examined: true o false")
+    if status == "VERIFICATO" and not (isinstance(src, dict) and src.get("examined") is True and _iso(src.get("date"))):
+        errors.append(f"{tag}: VERIFICATO richiede fonte esaminata e datata")
+    if status == "DICHIARATO" and not (isinstance(src, dict) and _text(src.get("ref"))):
+        errors.append(f"{tag}: DICHIARATO richiede un riferimento alla fonte")
+
+
+def _values(obj, tag, horizon, errors):
+    """Ritorna la lista di flussi se valida e completa, altrimenti None."""
+    vals = obj.get("values")
+    st = _status(obj, tag, errors)
+    if vals is None:
+        if st != "MANCANTE":
+            errors.append(f"{tag}: valori null richiedono stato MANCANTE (un flusso ignoto non è zero né un segnaposto)")
+        return None
+    if not isinstance(vals, list) or not vals or not all(_num(x) for x in vals):
+        errors.append(f"{tag}.values: elenco di numeri finiti oppure null (un flusso ignoto non è zero né null interno)")
+        return None
+    if horizon is not None and len(vals) != horizon + 1:
+        errors.append(f"{tag}.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(vals)}")
+    if st in ("MANCANTE", "NON_APPLICABILE"):
+        errors.append(f"{tag}: con valori presenti lo stato non può essere MANCANTE o NON_APPLICABILE")
+    return vals
+
+
+def validate(doc):
+    errors = []
+    if not isinstance(doc, dict):
+        return ["radice: deve essere un oggetto"]
+    _walk(doc, "$", errors)
+
+    ctx = doc.get("context")
+    if not isinstance(ctx, dict):
+        errors.append("context: mancante")
+        ctx = {}
+    if not _text(ctx.get("scenario_id")):
+        errors.append("context.scenario_id: richiesto")
+    for f in ("currency", "perspective", "baseline"):
+        if ctx.get(f) is not None and not _text(ctx.get(f)):
+            errors.append(f"context.{f}: testo oppure null se non fornito (non un segnaposto)")
+    unit = ctx.get("period_unit")
+    if unit is not None and unit not in PERIODS:
+        errors.append(f"context.period_unit: uno tra {sorted(PERIODS)} oppure null")
+    horizon = ctx.get("horizon_periods")
+    if horizon is not None and (isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1):
+        errors.append("context.horizon_periods: intero positivo oppure null")
+    decl = ctx.get("declarations")
+    if not isinstance(decl, dict):
+        errors.append("context.declarations: oggetto con imposte, inflazione, capitale circolante e residuo")
+        decl = {}
+    for k in DECLARATIONS:
+        if k not in decl or (decl[k] is not None and not _text(decl[k])):
+            errors.append(f"context.declarations.{k}: testo (incluso/escluso/valore) oppure null se ignoto")
+    if not _full_date(ctx.get("as_of")):
+        errors.append("context.as_of: data ISO richiesta")
+
+    if doc.get("analysis_type") != "deterministica":
+        errors.append("analysis_type: deve essere 'deterministica' (nessuna analisi probabilistica in questa scheda)")
+
+    outcome = doc.get("outcome")
+    if outcome not in OUTCOMES:
+        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
+    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
+        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
+
+    # flussi base
+    base = doc.get("base_flows")
+    base_vals = None
+    base_status = None
+    if not isinstance(base, dict):
+        errors.append("base_flows: oggetto richiesto (values null se ignoti)")
+    else:
+        base_status = base.get("status")
+        base_vals = _values(base, "base_flows", horizon, errors)
+        _check_source(base, "base_flows", errors)
+
+    # tasso
+    dr = doc.get("discount_rate")
+    rate = None
+    rate_status = None
+    if not isinstance(dr, dict):
+        errors.append("discount_rate: oggetto richiesto (value null se non fornito)")
+    else:
+        rate_status = _status(dr, "discount_rate", errors)
+        rate = dr.get("value")
+        if rate is not None:
+            if not _num(rate) or rate <= -1:
+                errors.append("discount_rate.value: frazione per periodo maggiore di -1 oppure null")
+                rate = None
+            if dr.get("period") != unit:
+                errors.append("discount_rate.period: deve coincidere con context.period_unit (nessuna conversione automatica di tassi annuali in periodali)")
+            if dr.get("basis") is not None and dr.get("basis") not in BASES:
+                errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
+            if rate_status in ("MANCANTE", "NON_APPLICABILE"):
+                errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
+        elif rate_status != "MANCANTE":
+            errors.append("discount_rate: value null richiede stato MANCANTE")
+        _check_source(dr, "discount_rate", errors)
+
+    # alternative
+    alts = doc.get("alternatives")
+    alt_vals = {}
+    names = []
+    if not isinstance(alts, list):
+        errors.append("alternatives: elenco richiesto (anche vuoto)")
+        alts = []
+    for i, a in enumerate(alts):
+        tag = f"alternatives[{i}]"
+        if not isinstance(a, dict):
+            errors.append(f"{tag}: oggetto richiesto")
+            continue
+        name = a.get("name")
+        if not _text(name):
+            errors.append(f"{tag}.name: nome richiesto")
+        elif name in names:
+            errors.append(f"{tag}.name: nome duplicato {name!r}")
+        else:
+            names.append(name)
+        for f in ("driver", "change", "rationale"):
+            if not _text(a.get(f)):
+                errors.append(f"{tag}.{f}: testo richiesto (variazione e motivazione fornite dall'utente, non inventate)")
+        if a.get("mode") not in MODES:
+            errors.append(f"{tag}.mode: uno tra {sorted(MODES)}")
+        vals = _values(a, tag, horizon, errors)
+        _check_source(a, tag, errors)
+        if vals is not None and base_vals is not None and len(vals) != len(base_vals):
+            errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {len(vals)}")
+            vals = None
+        if vals is not None and _text(name):
+            alt_vals[name] = (vals, a.get("status"))
+
+    results = doc.get("results")
+    can_compute = base_vals is not None and rate is not None
+    if not can_compute:
+        if results not in (None, {}):
+            errors.append("results: senza flussi base o senza tasso di sconto non si calcola nulla (results null)")
+        if outcome in OUTCOMES and outcome not in BLOCKED:
+            errors.append("outcome: senza flussi base o tasso l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
+        return errors
+    if outcome in BLOCKED:
+        if results not in (None, {}):
+            errors.append("results: con esito bloccato i risultati sono null (nessun calcolo)")
+        return errors
+    if not isinstance(results, dict):
+        errors.append("results: oggetto richiesto")
+        return errors
+
+    base_rank = min(RANK.get(base_status, 0), RANK.get(rate_status, 0))
+
+    def check_status(tag, res, limit_rank, value):
+        st = res.get("status")
+        if st not in STATUSES:
+            errors.append(f"{tag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
+        elif value is None:
+            if st not in ("MANCANTE", "NON_APPLICABILE", "NON_VERIFICABILE"):
+                errors.append(f"{tag}: valore null con stato {st}: usare MANCANTE, NON_APPLICABILE o NON_VERIFICABILE")
+        elif RANK.get(st, 0) > limit_rank:
+            errors.append(f"{tag}.status: {st} migliore del più debole fra i dati di partenza")
+
+    computable = {n: v for n, (v, _s) in alt_vals.items()}
+    exp = investment.sensitivity_npv(base_vals, computable, rate)
+
+    bn = results.get("base_npv")
+    if not isinstance(bn, dict):
+        errors.append("results.base_npv: oggetto richiesto")
+    else:
+        if not _num(bn.get("value")) or not _close(bn["value"], exp["base_npv"]):
+            errors.append(f"results.base_npv.value: ricalcolo col motore = {exp['base_npv']!r}")
+        check_status("results.base_npv", bn, base_rank, bn.get("value"))
+
+    ra = results.get("alternatives")
+    if not isinstance(ra, dict):
+        errors.append("results.alternatives: oggetto richiesto (nome -> npv, delta, status)")
+        ra = {}
+    for name in names:
+        r = ra.get(name)
+        tag = f"results.alternatives[{name}]"
+        if name not in alt_vals:
+            if r is not None and not (isinstance(r, dict) and r.get("npv") is None and r.get("delta") is None):
+                errors.append(f"{tag}: alternativa senza flussi completi, npv e delta devono essere null (nessun calcolo)")
+            elif r is None:
+                errors.append(f"{tag}: voce richiesta (npv e delta null, stato MANCANTE)")
+            else:
+                check_status(tag, r, 0, None)
+            continue
+        if not isinstance(r, dict):
+            errors.append(f"{tag}: voce richiesta")
+            continue
+        e = exp["alternatives"][name]
+        for k in ("npv", "delta"):
+            if not _num(r.get(k)) or not _close(r[k], e[k]):
+                errors.append(f"{tag}.{k}: ricalcolo col motore = {e[k]!r}")
+        limit = min(base_rank, RANK.get(alt_vals[name][1], 0))
+        check_status(tag, r, limit, r.get("npv"))
+    for extra in ra:
+        if extra not in names:
+            errors.append(f"results.alternatives[{extra}]: alternativa non presente in alternatives")
+
+    if not isinstance(doc.get("limits"), list) or not doc.get("limits") or not all(_text(x) for x in doc["limits"]):
+        errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
+
+    if outcome == "COMPLETO":
+        if dr.get("basis") is None:
+            errors.append("outcome COMPLETO incompatibile con tasso nominale/reale non indicato")
+        if any(decl.get(k) is None for k in DECLARATIONS) or ctx.get("perspective") is None or unit is None or horizon is None:
+            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (periodo, orizzonte, prospettiva, imposte, inflazione, capitale circolante, residuo)")
+        if not alt_vals:
+            errors.append("outcome COMPLETO incompatibile con l'assenza di alternative calcolate")
+        if len(alt_vals) != len(names):
+            errors.append("outcome COMPLETO incompatibile con alternative a flussi ignoti")
+    return errors
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("uso: validate_sensitivity.py <scheda.json>", file=sys.stderr)
+        return 2
+    try:
+        with open(argv[1], encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"FAIL: {exc}")
+        return 1
+    errors = validate(doc)
+    for e in errors:
+        print("ERRORE:", e)
+    print("PASS" if not errors else f"FAIL: {len(errors)} errori")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,113 @@
+{
+  "context": {
+    "scenario_id": "SC-01 (dato sintetico)",
+    "currency": "EUR",
+    "period_unit": "anno",
+    "horizon_periods": 3,
+    "perspective": "impresa, al lordo delle imposte",
+    "baseline": "nessun investimento",
+    "declarations": {
+      "taxes": "escluse",
+      "inflation": "flussi nominali, esclusa",
+      "working_capital": "escluso",
+      "residual": "nessun valore residuo"
+    },
+    "as_of": "2026-03-01"
+  },
+  "analysis_type": "deterministica",
+  "outcome": "PARZIALE",
+  "outcome_reason": "Flussi, tasso e variazioni sono ipotesi dell'esempio: i risultati non sono verificati",
+  "discount_rate": {
+    "value": 0.08,
+    "period": "anno",
+    "basis": "nominale",
+    "status": "IPOTESI",
+    "source": null
+  },
+  "base_flows": {
+    "values": [
+      -100000,
+      30000,
+      40000,
+      50000
+    ],
+    "status": "IPOTESI",
+    "source": null
+  },
+  "alternatives": [
+    {
+      "name": "Ricavi -10%",
+      "driver": "ricavi annui",
+      "change": "-10% dei flussi dei periodi 1-3",
+      "rationale": "variazione di prova dell'esempio",
+      "mode": "singola_variabile",
+      "values": [
+        -100000,
+        27000,
+        36000,
+        45000
+      ],
+      "status": "IPOTESI",
+      "source": null
+    },
+    {
+      "name": "Costo iniziale +10%",
+      "driver": "investimento iniziale",
+      "change": "+10% del flusso del periodo 0",
+      "rationale": "variazione di prova dell'esempio",
+      "mode": "singola_variabile",
+      "values": [
+        -110000,
+        30000,
+        40000,
+        50000
+      ],
+      "status": "IPOTESI",
+      "source": null
+    },
+    {
+      "name": "Ricavi -10% e costo iniziale +10%",
+      "driver": "ricavi annui e investimento iniziale",
+      "change": "entrambe le variazioni",
+      "rationale": "variazione di prova dell'esempio",
+      "mode": "congiunto",
+      "values": [
+        -110000,
+        27000,
+        36000,
+        45000
+      ],
+      "status": "IPOTESI",
+      "source": null
+    }
+  ],
+  "results": {
+    "base_npv": {
+      "value": 1762.9426408575673,
+      "status": "IPOTESI"
+    },
+    "alternatives": {
+      "Ricavi -10%": {
+        "npv": -8413.351623228184,
+        "delta": -10176.294264085751,
+        "status": "IPOTESI"
+      },
+      "Costo iniziale +10%": {
+        "npv": -8237.057359142433,
+        "delta": -10000.0,
+        "status": "IPOTESI"
+      },
+      "Ricavi -10% e costo iniziale +10%": {
+        "npv": -18413.351623228184,
+        "delta": -20176.29426408575,
+        "status": "IPOTESI"
+      }
+    }
+  },
+  "limits": [
+    "Flussi, tasso e variazioni sintetici, non verificati",
+    "Analisi deterministica: nessuna probabilità attribuita",
+    "Risultati ricalcolati con scripts/investment.py: verificano la matematica, non le fonti",
+    "Nessuna classifica né garanzia di rendimento"
+  ]
+}
