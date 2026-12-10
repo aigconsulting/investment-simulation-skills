@@ -19,3 +19,6 @@ Le regole di ammissibilità e concessione restano nei cataloghi [EU Funding](htt
 
 ## Stato
 Prima versione proposta 0.1.0; integrazione runtime Lazio Innova e validazione agentica ancora da effettuare. Le simulazioni non garantiscono rendimento, credito o contributi.
+
+## Pilota: investment-return-analyzer
+`investment-return-analyzer` è la prima skill rafforzata: procedura in 7 passi, [modello di output](investment-return-analyzer/references/return-template.md), [esempio sintetico](investment-return-analyzer/references/example-return.json) e [casi di prova](investment-return-analyzer/references/test-cases.md) (definiti, non ancora eseguiti con un agente). `scripts/validate_return_analysis.py` ricalcola VAN, ROI, payback e TIR con il motore `scripts/investment.py` e controlla: flussi e tasso mai inventati né sostituiti con zero, tasso e flussi nello stesso periodo (nessuna conversione automatica), stato dei risultati non migliore dei dati di partenza, avvertenza sul payback con flussi negativi successivi, nessun rendimento garantito, ammissibilità, merito creditizio o classifica. Verifica la matematica, non le fonti né la bontà dell'investimento. Le altre sei skill restano invariate.

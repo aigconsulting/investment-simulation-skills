@@ -6,16 +6,22 @@ description: Calcola VAN, TIR, ROI e payback su flussi dichiarati con formule ve
 # investment-return-analyzer
 
 ## Scopo e perimetro
-Calcola VAN, TIR, ROI e payback su flussi dichiarati con formule verificabili. La metodologia è indipendente dal programma di finanziamento. Non certifica ammissibilità, merito creditizio o rendimento.
+Calcola VAN, TIR, ROI e payback su flussi dichiarati con formule verificabili. La metodologia è indipendente dal programma di finanziamento. Non certifica ammissibilità, merito creditizio o rendimento: una simulazione non garantisce rendimento né finanziamento e non sceglie l'alternativa migliore.
 
 ## Input
-Identificativo scenario, fonte e data dei dati, valuta, unità, periodicità, orizzonte, prospettiva, baseline e ipotesi. Chiedere solo i dati necessari; distinguere MANCANTE da zero.
+Identificativo scenario, fonte e data dei dati, valuta, unità del periodo, orizzonte, prospettiva, baseline e ipotesi. Chiedere solo i dati necessari; distinguere MANCANTE da zero. Stati dal [vocabolario comune](https://github.com/aigconsulting/skills-core/blob/main/status-vocabulary.md): per i dati `VERIFICATO`, `DICHIARATO`, `IPOTESI`, `PROPOSTA`, `DECISIONE_APPROVATA`, `MANCANTE`, `NON_APPLICABILE`.
 
 ## Procedura
-Richiedi tasso periodale coerente e flussi da t0. Usa le funzioni del motore comune; VAN con t0 non scontato, ROI semplice sul totale degli esborsi, payback semplice con interpolazione esplicita, TIR solo per un cambio di segno. Non attribuire TIR unico a flussi non convenzionali. Distingui tasso nominale/reale, prospettiva e orizzonte.
+1. **Perimetro.** Registrare valuta, unità del periodo (`anno`, `semestre`, `trimestre`, `mese`), orizzonte, prospettiva (per esempio impresa, al lordo o al netto delle imposte) e baseline. Dichiarare imposte, inflazione, capitale circolante e valore residuo: inclusi, esclusi o `null` se ignoti.
+2. **Flussi.** Chiedere i flussi incrementali dal periodo 0 (oggi) all'orizzonte, nella stessa valuta e a intervalli regolari: sono `orizzonte + 1` valori. Un flusso ignoto non è zero: se mancano flussi la scheda resta bloccata (`BLOCCATO_DA_DATI`), senza calcoli. Non completare flussi con stime proprie.
+3. **Tasso.** Il tasso di sconto lo fornisce l'utente (o lo approva): non sceglierne uno. Deve essere espresso come frazione **per lo stesso periodo** dei flussi; non convertire automaticamente un tasso annuale in periodale: se il tasso è annuale e i flussi sono mensili, chiedere il tasso periodale o la conversione approvata. Registrare se nominale o reale. Senza tasso: niente VAN, ma ROI, payback e TIR si possono calcolare.
+4. **Calcolo.** Usare il motore `scripts/investment.py` (operazioni `npv`, `roi`, `payback`, `irr`): non calcolare a mano né in prosa. VAN con periodo 0 non scontato; ROI semplice sul totale degli esborsi (`null` senza esborsi); payback semplice con interpolazione lineare (`null` se non recuperato). La TIR solo con un cambio di segno: altrimenti `null` con lo stato del motore, mai un valore «unico».
+5. **Avvertenze.** Segnalare il payback se dopo il recupero ci sono flussi negativi (`caveat_later_negative`); la TIR non misura la dimensione dell'investimento e non va usata da sola per ordinare alternative; nessuna classifica né «alternativa migliore» da una sola metrica.
+6. **Stati dei risultati.** Un risultato non ha stato migliore del più debole fra i dati da cui discende (flussi, tasso): flussi `IPOTESI` danno risultati `IPOTESI`. I risultati numerici verificano la matematica, non le fonti.
+7. **Validare** con `python3 scripts/validate_return_analysis.py <scheda.json>` (ricalcola i risultati con il motore) e riportare l'esito (`COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI`) con il motivo.
 
 ## Calcoli e output
-Usare [contratto comune](../references/calculation-contract.md) e il motore Python `scripts/investment.py` dalla radice del repository. Restituire input, formula, risultato, unità, periodo, fonte e limiti; conservare i valori non arrotondati per i calcoli successivi. Non inventare input per completare un risultato.
+Scheda come in [return-template.md](references/return-template.md), con esempio sintetico in [example-return.json](references/example-return.json). Usare il [contratto comune](../references/calculation-contract.md) e il motore Python `scripts/investment.py` dalla radice del repository. Restituire input, formula, risultato, unità, periodo, fonte e limiti; conservare i valori non arrotondati per i calcoli successivi. Casi di prova: [test-cases.md](references/test-cases.md).
 
 ## Guardrail
-Stati: VERIFICATO, DICHIARATO, IPOTESI, PROPOSTA, DECISIONE_APPROVATA, MANCANTE, NON_APPLICABILE. Non elevare stati per inferenza. Separare output finanziario da analisi socioeconomica e da regole specifiche del bando. Nessun invio, acquisto o impegno esterno. Esiti: COMPLETO, PARZIALE, BLOCCATO_DA_DATI. Una simulazione non garantisce rendimento o finanziamento.
+Non inventare flussi, tassi o fonti per completare un risultato. Non elevare stati per inferenza. Separare output finanziario da analisi socioeconomica e da regole specifiche del bando. Nessun invio, acquisto o impegno esterno. Esiti: COMPLETO, PARZIALE, BLOCCATO_DA_DATI. Una simulazione non garantisce rendimento o finanziamento.
