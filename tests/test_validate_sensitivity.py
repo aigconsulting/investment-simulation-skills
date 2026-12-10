@@ -136,6 +136,8 @@ class ValidateSensitivity(unittest.TestCase):
 
     def test_complete_needs_full_perimeter_and_alternatives(self):
         a = sample(); a["outcome"] = "COMPLETO"
+        a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = {"ref": "messaggio utente 2026-03-01", "date": None, "examined": False}
+        a["results"]["base_npv"]["status"] = "IPOTESI"
         self.assertEqual(validate(a), [])
         a["context"]["declarations"]["taxes"] = None
         self.bad(a, "perimetro incompleto")
@@ -154,6 +156,65 @@ class ValidateSensitivity(unittest.TestCase):
         self.bad(a, "limits")
         a = sample(); a.pop("outcome_reason")
         self.bad(a, "outcome_reason")
+
+    def test_complete_not_allowed_when_everything_is_hypothesis(self):
+        a = sample(); a["outcome"] = "COMPLETO"
+        self.bad(a, "tutti IPOTESI")
+        a["outcome"] = "PARZIALE"
+        self.assertEqual(validate(a), [])
+        # basta un dato non IPOTESI (tasso dichiarato con riferimento) per ammettere COMPLETO
+        a["outcome"] = "COMPLETO"
+        a["discount_rate"]["status"] = "DICHIARATO"
+        a["discount_rate"]["source"] = {"ref": "messaggio utente 2026-03-01", "date": None, "examined": False}
+        for r in [a["results"]["base_npv"]] + list(a["results"]["alternatives"].values()):
+            r["status"] = "IPOTESI"
+        self.assertEqual(validate(a), [])
+
+    def test_partial_alternative_flows_allowed_only_if_missing_and_not_computed(self):
+        a = sample()
+        n = a["alternatives"][1]["name"]
+        a["alternatives"][1].update(values=[-110000, None, 40000, 50000], status="MANCANTE")
+        a["results"]["alternatives"][n] = {"npv": None, "delta": None, "status": "MANCANTE"}
+        self.assertEqual(validate(a), [])
+        # stato diverso da MANCANTE: rifiutato
+        b = copy.deepcopy(a); b["alternatives"][1]["status"] = "IPOTESI"
+        self.bad(b, "null interni ammessi solo con stato MANCANTE")
+        # risultato calcolato su flussi parziali: rifiutato
+        b = copy.deepcopy(a); b["results"]["alternatives"][n] = {"npv": 1.0, "delta": 1.0, "status": "IPOTESI"}
+        self.bad(b, "devono essere null")
+        # COMPLETO incompatibile
+        b = copy.deepcopy(a); b["outcome"] = "COMPLETO"
+        self.bad(b, "flussi ignoti")
+        # lunghezza diversa dalla base
+        b = copy.deepcopy(a); b["alternatives"][1]["values"] = [-110000, None, 40000]
+        self.bad(b, "stesso numero di periodi")
+        # i flussi base non ammettono null interni
+        b = sample(); b["base_flows"]["values"][2] = None
+        self.bad(b, "un flusso ignoto non è zero")
+
+    def test_declared_rate_in_other_period_recorded_not_applied(self):
+        a = sample()
+        a["context"]["period_unit"] = "mese"; a["context"]["horizon_periods"] = 3
+        a["discount_rate"] = {"value": None, "period": None, "basis": None, "status": "MANCANTE",
+                              "declared_rate_percent": 6, "declared_period": "anno",
+                              "source": {"ref": "messaggio utente 2026-12-10", "date": "2026-12-10", "examined": False}}
+        a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
+        self.assertEqual(validate(a), [])
+        # senza riferimento alla fonte: rifiutato
+        b = copy.deepcopy(a); b["discount_rate"]["source"] = None
+        self.bad(b, "richiede source.ref")
+        # periodo uguale a quello dei flussi: va in value
+        b = copy.deepcopy(a); b["discount_rate"]["declared_period"] = "mese"
+        self.bad(b, "usare value")
+        # non applicato: con calcoli presenti o esito non bloccato rifiutato
+        b = copy.deepcopy(a); b["outcome"] = "PARZIALE"
+        self.bad(b, "BLOCCATO_DA_DATI")
+        # non ammesso accanto a un value
+        c = sample(); c["discount_rate"]["declared_rate_percent"] = 6; c["discount_rate"]["declared_period"] = "mese"
+        self.bad(c, "solo con value null")
+        # stato non MANCANTE
+        b = copy.deepcopy(a); b["discount_rate"]["status"] = "DICHIARATO"
+        self.bad(b, "value null richiede stato MANCANTE")
 
     def test_recompute_helper_consistent(self):
         a = sample(); a["alternatives"][0]["values"][1] += 5000; recompute(a)
