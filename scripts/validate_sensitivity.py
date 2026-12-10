@@ -107,10 +107,22 @@ def _check_source(obj, tag, errors):
         errors.append(f"{tag}: DICHIARATO richiede un riferimento alla fonte")
 
 
-def _values(obj, tag, horizon, errors):
-    """Ritorna la lista di flussi se valida e completa, altrimenti None."""
+def _values(obj, tag, horizon, errors, allow_partial=False):
+    """Ritorna la lista di flussi se valida e completa, altrimenti None.
+
+    Con allow_partial (solo alternative) i null interni sono ammessi se lo stato è MANCANTE: l'alternativa
+    non viene calcolata e i dati noti restano nella scheda. Ritorna sempre None in quel caso.
+    """
     vals = obj.get("values")
     st = _status(obj, tag, errors)
+    if (allow_partial and isinstance(vals, list) and vals and any(x is None for x in vals)
+            and all(x is None or _num(x) for x in vals)):
+        if st != "MANCANTE":
+            errors.append(f"{tag}.values: null interni ammessi solo con stato MANCANTE (alternativa non calcolata; un flusso ignoto non è zero)")
+        elif horizon is not None and len(vals) != horizon + 1:
+            errors.append(f"{tag}.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(vals)}")
+        obj["_partial_len"] = len(vals)
+        return None
     if vals is None:
         if st != "MANCANTE":
             errors.append(f"{tag}: valori null richiedono stato MANCANTE (un flusso ignoto non è zero né un segnaposto)")
@@ -197,6 +209,23 @@ def validate(doc):
                 errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
         elif rate_status != "MANCANTE":
             errors.append("discount_rate: value null richiede stato MANCANTE")
+        decl_rate = dr.get("declared_rate_percent")
+        if decl_rate is not None:
+            if rate is not None:
+                errors.append("discount_rate.declared_rate_percent: ammesso solo con value null (tasso dichiarato in un periodo diverso, non applicato)")
+            if not _num(decl_rate) or decl_rate <= -100:
+                errors.append("discount_rate.declared_rate_percent: percentuale numerica maggiore di -100 oppure null")
+            if dr.get("declared_period") not in PERIODS:
+                errors.append(f"discount_rate.declared_period: uno tra {sorted(PERIODS)} (periodo a cui l'utente riferisce il tasso)")
+            elif unit is not None and dr.get("declared_period") == unit:
+                errors.append("discount_rate.declared_period: coincide con context.period_unit, usare value (frazione per periodo)")
+            src = dr.get("source")
+            if not (isinstance(src, dict) and _text(src.get("ref"))):
+                errors.append("discount_rate.declared_rate_percent: richiede source.ref (messaggio o data in cui l'utente l'ha dichiarato); mai VERIFICATO")
+            if rate_status != "MANCANTE":
+                errors.append("discount_rate: con tasso dichiarato non applicato lo stato resta MANCANTE (nessuna conversione)")
+        elif dr.get("declared_period") is not None:
+            errors.append("discount_rate.declared_period: senza declared_rate_percent non ha senso")
         _check_source(dr, "discount_rate", errors)
 
     # alternative
@@ -223,7 +252,10 @@ def validate(doc):
                 errors.append(f"{tag}.{f}: testo richiesto (variazione e motivazione fornite dall'utente, non inventate)")
         if a.get("mode") not in MODES:
             errors.append(f"{tag}.mode: uno tra {sorted(MODES)}")
-        vals = _values(a, tag, horizon, errors)
+        vals = _values(a, tag, horizon, errors, allow_partial=True)
+        plen = a.pop("_partial_len", None)
+        if plen is not None and base_vals is not None and plen != len(base_vals):
+            errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {plen}")
         _check_source(a, tag, errors)
         if vals is not None and base_vals is not None and len(vals) != len(base_vals):
             errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {len(vals)}")
@@ -302,6 +334,9 @@ def validate(doc):
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
     if outcome == "COMPLETO":
+        statuses = [base_status, rate_status] + [a.get("status") for a in alts if isinstance(a, dict)]
+        if all(x == "IPOTESI" for x in statuses):
+            errors.append("outcome COMPLETO incompatibile con flussi e tasso tutti IPOTESI: usare PARZIALE")
         if dr.get("basis") is None:
             errors.append("outcome COMPLETO incompatibile con tasso nominale/reale non indicato")
         if any(decl.get(k) is None for k in DECLARATIONS) or ctx.get("perspective") is None or unit is None or horizon is None:
