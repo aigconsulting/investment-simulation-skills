@@ -133,6 +133,7 @@ def validate(doc):
     # flussi
     flows = doc.get("flows")
     values = None
+    partial = False
     flows_status = None
     if not isinstance(flows, dict):
         errors.append("flows: oggetto richiesto (values null se ignoti)")
@@ -141,7 +142,16 @@ def validate(doc):
         if flows_status not in STATUSES:
             errors.append("flows.status: fuori dal vocabolario comune")
         values = flows.get("values")
-        if values is not None:
+        if (isinstance(values, list) and values and any(x is None for x in values)
+                and all(x is None or _num(x) for x in values)):
+            # flussi parzialmente noti: ammessi solo come scheda bloccata, senza calcoli
+            if flows_status != "MANCANTE" or outcome != "BLOCCATO_DA_DATI" or doc.get("results") not in (None, {}):
+                errors.append("flows.values: valori null interni ammessi solo con stato MANCANTE, esito BLOCCATO_DA_DATI e results null (un flusso ignoto non è zero)")
+            elif horizon is not None and len(values) != horizon + 1:
+                errors.append(f"flows.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(values)}")
+            values = None
+            partial = True
+        elif values is not None:
             if not isinstance(values, list) or not values or not all(_num(x) for x in values):
                 errors.append("flows.values: elenco di numeri finiti oppure null (un flusso ignoto non è zero né null interno)")
                 values = None
@@ -149,7 +159,7 @@ def validate(doc):
                 errors.append(f"flows.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(values)}")
             if flows_status in ("MANCANTE", "NON_APPLICABILE"):
                 errors.append("flows: con valori presenti lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif flows_status != "MANCANTE":
+        elif flows_status != "MANCANTE" and not partial:
             errors.append("flows: valori null richiedono stato MANCANTE")
         _check_source(flows, "flows", errors)
 
@@ -170,8 +180,8 @@ def validate(doc):
                 rate = None
             if dr.get("period") != unit:
                 errors.append("discount_rate.period: deve coincidere con context.period_unit (nessuna conversione automatica di tassi annuali in periodali)")
-            if dr.get("basis") not in BASES:
-                errors.append(f"discount_rate.basis: uno tra {sorted(BASES)}")
+            if dr.get("basis") is not None and dr.get("basis") not in BASES:
+                errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
             if rate_status in ("MANCANTE", "NON_APPLICABILE"):
                 errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
         elif rate_status != "MANCANTE":
@@ -262,6 +272,8 @@ def validate(doc):
     if outcome == "COMPLETO":
         if rate is None:
             errors.append("outcome COMPLETO incompatibile con tasso di sconto mancante")
+        elif dr.get("basis") is None:
+            errors.append("outcome COMPLETO incompatibile con tasso nominale/reale non indicato")
         if any(decl.get(k) is None for k in DECLARATIONS) or ctx.get("perspective") is None or unit is None or horizon is None:
             errors.append("outcome COMPLETO incompatibile con perimetro incompleto (periodo, orizzonte, prospettiva, imposte, inflazione, capitale circolante, residuo)")
     return errors
