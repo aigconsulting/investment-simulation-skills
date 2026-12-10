@@ -1,0 +1,61 @@
+{
+  "context": {
+    "scenario_id": "SC-01 (dato sintetico)",
+    "currency": "EUR",
+    "period_unit": "anno",
+    "horizon_periods": 3,
+    "perspective": "impresa, al lordo delle imposte",
+    "baseline": "nessun investimento",
+    "declarations": {
+      "taxes": "escluse",
+      "inflation": "flussi nominali, esclusa",
+      "working_capital": "escluso",
+      "residual": "nessun valore residuo"
+    },
+    "as_of": "2026-03-01"
+  },
+  "outcome": "PARZIALE",
+  "outcome_reason": "Flussi e tasso sono ipotesi dell'esempio: i risultati non sono verificati",
+  "discount_rate": {
+    "value": 0.08,
+    "period": "anno",
+    "basis": "nominale",
+    "status": "IPOTESI",
+    "source": null
+  },
+  "flows": {
+    "values": [
+      -100000,
+      30000,
+      40000,
+      50000
+    ],
+    "status": "IPOTESI",
+    "source": null
+  },
+  "results": {
+    "npv": {
+      "value": 1762.9426408575673,
+      "status": "IPOTESI"
+    },
+    "roi": {
+      "value": 0.2,
+      "status": "IPOTESI"
+    },
+    "payback": {
+      "value": 2.6,
+      "caveat_later_negative": false,
+      "status": "IPOTESI"
+    },
+    "irr": {
+      "value": 0.08896339469303793,
+      "engine_status": "OK",
+      "status": "IPOTESI"
+    }
+  },
+  "limits": [
+    "Flussi e tasso sintetici, non verificati",
+    "Risultati ricalcolati con scripts/investment.py: verificano la matematica, non le fonti",
+    "Nessuna classifica né garanzia di rendimento"
+  ]
+}
