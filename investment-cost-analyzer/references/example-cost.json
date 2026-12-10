@@ -1,0 +1,133 @@
+{
+  "context": {
+    "scenario_id": "COST-01 (dato sintetico)",
+    "currency": "EUR",
+    "period_unit": "anno",
+    "horizon_periods": 3,
+    "perspective": "impresa, al lordo delle imposte",
+    "baseline": "nessun investimento",
+    "declarations": {
+      "taxes": "escluse",
+      "inflation": "importi nominali, esclusa",
+      "sunk_costs": "esclusi dal totale",
+      "residual": null
+    },
+    "as_of": "2026-03-01"
+  },
+  "analysis_type": "scheda_costi",
+  "outcome": "PARZIALE",
+  "outcome_reason": "Importi sintetici in IPOTESI, manutenzione MANCANTE e valore residuo ignoto: il totale è parziale",
+  "items": [
+    {
+      "id": "C1",
+      "description": "Macchinario (dato sintetico)",
+      "category": "acquisto",
+      "kind": "capex",
+      "amount": 50000,
+      "currency": "EUR",
+      "period": 0,
+      "treatment": "incrementale",
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "C2",
+      "description": "Installazione",
+      "category": "installazione",
+      "kind": "capex",
+      "amount": 5000,
+      "currency": "EUR",
+      "period": 0,
+      "treatment": "incrementale",
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "C3",
+      "description": "Formazione del personale",
+      "category": "formazione",
+      "kind": "opex",
+      "amount": 2000,
+      "currency": "EUR",
+      "period": 1,
+      "treatment": "incrementale",
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "C4",
+      "description": "Manutenzione annua",
+      "category": "manutenzione",
+      "kind": "opex",
+      "amount": null,
+      "currency": "EUR",
+      "period": 1,
+      "treatment": "incrementale",
+      "status": "MANCANTE",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "C5",
+      "description": "Energia annua",
+      "category": "energia",
+      "kind": "opex",
+      "amount": 4000,
+      "currency": "EUR",
+      "period": 1,
+      "treatment": "incrementale",
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "C6",
+      "description": "Studio di fattibilità già pagato",
+      "category": "altro",
+      "kind": "opex",
+      "amount": 3000,
+      "currency": "EUR",
+      "period": 0,
+      "treatment": "sunk_cost",
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    }
+  ],
+  "results": {
+    "capex_total": {
+      "value": 55000,
+      "status": "IPOTESI"
+    },
+    "opex_total": {
+      "value": 6000,
+      "status": "IPOTESI"
+    },
+    "total": {
+      "value": 61000,
+      "status": "IPOTESI"
+    },
+    "summed_ids": [
+      "C1",
+      "C2",
+      "C3",
+      "C5"
+    ],
+    "missing_ids": [
+      "C4"
+    ],
+    "not_summed_ids": [
+      "C6"
+    ],
+    "partial": true
+  },
+  "limits": [
+    "Importi sintetici, non verificati",
+    "Totale nominale parziale: la voce C4 è MANCANTE e non vale zero",
+    "Il costo già sostenuto C6 è escluso dal totale (costo sunk)",
+    "Nessuna garanzia di rendimento né valutazione di convenienza o ammissibilità"
+  ]
+}

@@ -1,0 +1,9 @@
+# Modello di scheda: costi di investimento
+
+1. **Contesto**: scenario, valuta (`null` se non detta), unità del periodo, orizzonte, prospettiva, baseline, dichiarazioni su imposte (incluso IVA), inflazione, costi già sostenuti (sunk) e valore residuo, data analisi.
+2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
+3. **Voci di costo** (una riga per importo e per periodo): identificativo, descrizione, categoria, `capex` o `opex`, importo (`null` se ignoto), valuta, periodo (indice, 0 = oggi), trattamento (`incrementale`, `sunk_cost`, `iva_recuperabile`), stato, fonte (tipo `documento` o `messaggio_utente`, riferimento, data, esaminata sì/no), note.
+4. **Totali**: CAPEX, OPEX e totale nominale, calcolati solo dalle voci con importo, valuta, tipo e trattamento incrementale noti; elenco delle voci sommate, mancanti e non sommate; indicazione di totale parziale.
+5. **Limiti**: ipotesi, esclusioni, voci mancanti, avvertenze.
+
+Regole di forma: dati ignoti `null` (mai segnaposto né zero); una voce mancante resta `MANCANTE` e non entra nei totali; l'ammortamento non è una voce (doppio conteggio con l'acquisto); nessuna conversione di valuta; stati dal vocabolario skills-core 0.4.0; totali ricalcolabili dalle voci con `scripts/validate_cost_analysis.py`; nessun campo di garanzia, ammissibilità, merito creditizio, parere o classifica.

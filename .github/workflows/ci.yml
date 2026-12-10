@@ -19,6 +19,8 @@ jobs:
         run: python3 scripts/validate_return_analysis.py investment-return-analyzer/references/example-return.json
       - name: Validazione della scheda di esempio (sensibilità)
         run: python3 scripts/validate_sensitivity.py sensitivity-analyzer/references/example-sensitivity.json
+      - name: Validazione della scheda di esempio (costi)
+        run: python3 scripts/validate_cost_analysis.py investment-cost-analyzer/references/example-cost.json
       - name: Vocabolario di stati (skills-core, commit fissato)
         uses: actions/checkout@v4
         with:
