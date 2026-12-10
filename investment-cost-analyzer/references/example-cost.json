@@ -29,7 +29,8 @@
       "treatment": "incrementale",
       "status": "IPOTESI",
       "source": null,
-      "note": null
+      "note": null,
+      "treatment_ref": "dichiarato nello scenario sintetico (esempio)"
     },
     {
       "id": "C2",
@@ -42,7 +43,8 @@
       "treatment": "incrementale",
       "status": "IPOTESI",
       "source": null,
-      "note": null
+      "note": null,
+      "treatment_ref": "dichiarato nello scenario sintetico (esempio)"
     },
     {
       "id": "C3",
@@ -55,7 +57,8 @@
       "treatment": "incrementale",
       "status": "IPOTESI",
       "source": null,
-      "note": null
+      "note": null,
+      "treatment_ref": "dichiarato nello scenario sintetico (esempio)"
     },
     {
       "id": "C4",
@@ -68,7 +71,8 @@
       "treatment": "incrementale",
       "status": "MANCANTE",
       "source": null,
-      "note": null
+      "note": null,
+      "treatment_ref": "dichiarato nello scenario sintetico (esempio)"
     },
     {
       "id": "C5",
@@ -81,7 +85,8 @@
       "treatment": "incrementale",
       "status": "IPOTESI",
       "source": null,
-      "note": null
+      "note": null,
+      "treatment_ref": "dichiarato nello scenario sintetico (esempio)"
     },
     {
       "id": "C6",
@@ -94,7 +99,8 @@
       "treatment": "sunk_cost",
       "status": "IPOTESI",
       "source": null,
-      "note": null
+      "note": null,
+      "treatment_ref": "dichiarato nello scenario sintetico (esempio)"
     }
   ],
   "results": {

@@ -5,6 +5,9 @@ Controlla forma, coerenza e ricalcolabilità dei totali, non la bontà dell'inve
 Regole: importo ignoto = null con stato MANCANTE (mai 0 inventato né segnaposto); totali calcolati solo dalle voci
 con importo noto, valuta nota e trattamento incrementale (nessuna conversione di valuta); CAPEX e OPEX distinti;
 ammortamento non ammesso come voce (doppio conteggio con l'acquisto); VERIFICATO solo con documento esaminato e datato;
+trattamento dichiarato con riferimento (treatment_ref); stima a intervallo in amount_range (amount null, nessun valore scelto);
+importi calcolati dall'agente (derived_from) solo IPOTESI e mai sommati; spese ricorrenti senza orizzonte (recurrence) mai sommate;
+si somma solo nella valuta di context.currency (nessuna conversione);
 CONFLITTO_FONTI solo con almeno due fonti documentali distinte; totale parziale mai COMPLETO; nessuna garanzia,
 ammissibilità, merito creditizio, parere o consulenza.
 """
@@ -24,6 +27,9 @@ PERIODS = {"anno", "semestre", "trimestre", "mese"}
 KINDS = {"capex", "opex"}
 CATEGORIES = {"acquisto", "installazione", "formazione", "manutenzione", "energia", "sostituzione", "dismissione", "altro"}
 TREATMENTS = {"incrementale", "sunk_cost", "iva_recuperabile"}
+EXCLUDED_BY_TREATMENT = {"sunk_cost", "iva_recuperabile"}   # esclusi per dichiarazione: non sono una lacuna
+RANGE_STATUSES = {"IPOTESI", "DICHIARATO", "DA_CONFERMARE"}
+RECURRENCES = {"ogni_periodo"}
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "inflation", "sunk_costs", "residual")
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1,
@@ -164,6 +170,8 @@ def validate(doc):
     summed = {}   # id -> (kind, amount, status)
     missing = []
     not_summed = []
+    gaps = []           # voci con importo non sommate per un dato mancante (non per scelta dichiarata sunk/IVA)
+    data_blockers = []  # dati che l'utente può fornire (valuta, tipo, trattamento, periodi di una ricorrente)
     doc_unexamined = False
     for i, it in enumerate(items):
         tag = f"items[{i}]"
@@ -198,14 +206,45 @@ def validate(doc):
         if cur is not None and (not _text(cur) or _placeholder(cur)):
             errors.append(f"{tag}.currency: testo oppure null se non fornita (non un segnaposto)")
             cur = None
-        if cur is not None and ctx_cur is not None and cur != ctx_cur:
-            errors.append(f"{tag}.currency: diversa da context.currency ({ctx_cur}); nessuna conversione di valuta")
         per = it.get("period")
         if per is not None and (isinstance(per, bool) or not isinstance(per, int) or per < 0):
             errors.append(f"{tag}.period: intero >= 0 (indice del periodo, 0 = oggi) oppure null")
         elif per is not None and horizon is not None and per > horizon:
             errors.append(f"{tag}.period: oltre l'orizzonte ({horizon})")
         _opt_text(it, "note", tag, errors)
+        tref = it.get("treatment_ref")
+        if tr is not None and (not _text(tref) or _placeholder(tref)):
+            errors.append(f"{tag}.treatment_ref: con un trattamento dichiarato serve il riferimento (messaggio e data dell'utente), non un segnaposto")
+        elif tr is None and tref is not None:
+            errors.append(f"{tag}.treatment_ref: ammesso solo con un trattamento dichiarato (altrimenti null)")
+        derived = it.get("derived_from")
+        if derived is not None and (not _text(derived) or _placeholder(derived)):
+            errors.append(f"{tag}.derived_from: testo (come è stato calcolato) oppure null")
+            derived = None
+        elif derived is not None and (st != "IPOTESI" or amount is None):
+            errors.append(f"{tag}.derived_from: un importo calcolato dall'agente è un'IPOTESI con importo (non DICHIARATO né VERIFICATO) e non si somma; preferire importo null e MANCANTE")
+        rec = it.get("recurrence")
+        if rec is not None and rec not in RECURRENCES:
+            errors.append(f"{tag}.recurrence: ogni_periodo oppure null")
+        elif rec is not None and per is not None:
+            errors.append(f"{tag}.recurrence: una spesa ricorrente senza orizzonte ha period null (con orizzonte noto: una voce per periodo)")
+        inc = it.get("incurred_on")
+        if inc is not None and not _iso(inc):
+            errors.append(f"{tag}.incurred_on: data AAAA, AAAA-MM o AAAA-MM-GG oppure null")
+        elif inc is not None and (tr != "sunk_cost" or per is not None):
+            errors.append(f"{tag}.incurred_on: ammesso solo per un costo sunk_cost (già sostenuto) con period null")
+        rng = it.get("amount_range")
+        if rng is not None:
+            if amount is not None:
+                errors.append(f"{tag}.amount_range: con un importo presente l'intervallo non serve (amount_range null)")
+            if not isinstance(rng, dict) or any(k not in ("low", "high") for k in rng) or (rng.get("low") is None and rng.get("high") is None):
+                errors.append(f"{tag}.amount_range: oggetto {{low, high}} con almeno un estremo dichiarato (null per l'estremo non detto)")
+            else:
+                ends = [rng.get("low"), rng.get("high")]
+                if any(e is not None and (not _num(e) or e < 0) for e in ends):
+                    errors.append(f"{tag}.amount_range: estremi numeri finiti >= 0 oppure null")
+                elif None not in ends and ends[0] > ends[1]:
+                    errors.append(f"{tag}.amount_range: low maggiore di high")
 
         # fonte
         src = it.get("source")
@@ -236,8 +275,11 @@ def validate(doc):
 
         # importo
         if amount is None:
-            if st in WITH_AMOUNT:
-                errors.append(f"{tag}: importo null richiede stato MANCANTE, NON_APPLICABILE o CONFLITTO_FONTI (un importo ignoto non è zero)")
+            if it.get("amount_range") is not None:
+                if st not in RANGE_STATUSES:
+                    errors.append(f"{tag}: con amount_range lo stato è IPOTESI, DICHIARATO o DA_CONFERMARE")
+            elif st in WITH_AMOUNT:
+                errors.append(f"{tag}: importo null richiede stato MANCANTE, NON_APPLICABILE o CONFLITTO_FONTI (un importo ignoto non è zero; una stima a intervallo va in amount_range)")
             if st != "NON_APPLICABILE":
                 missing.append(it.get("id"))
             continue
@@ -248,16 +290,16 @@ def validate(doc):
             errors.append(f"{tag}: con un importo presente lo stato non può essere {st}")
         if amount == 0 and st not in ("VERIFICATO", "DICHIARATO", "DECISIONE_APPROVATA"):
             errors.append(f"{tag}.amount: zero ammesso solo se dichiarato o verificato con fonte (non per riempire un dato ignoto)")
-        summable = kind is not None and tr == "incrementale" and cur is not None
+        summable = (kind is not None and tr == "incrementale" and cur is not None and ctx_cur is not None and cur == ctx_cur
+                    and derived is None and rec is None)
         if summable and st in WITH_AMOUNT:
             summed[it.get("id")] = (kind, amount, st)
         else:
             not_summed.append(it.get("id"))
-
-    # altri controlli di coerenza fra le voci
-    cur_set = {it.get("currency") for it in items if isinstance(it, dict) and it.get("id") in summed}
-    if len(cur_set) > 1:
-        errors.append(f"items: valute diverse fra le voci sommate ({sorted(cur_set)}): nessun totale senza conversione approvata")
+            if tr not in EXCLUDED_BY_TREATMENT:
+                gaps.append(it.get("id"))
+                if derived is None:
+                    data_blockers.append(it.get("id"))
 
     results = doc.get("results")
     limits = doc.get("limits")
@@ -275,6 +317,8 @@ def validate(doc):
         flagged = any(isinstance(it, dict) and it.get("status") in ("CONFLITTO_FONTI", "NON_VERIFICABILE") for it in items) or doc_unexamined
         if not flagged:
             errors.append("outcome BLOCCATO_DA_FONTI richiede una voce CONFLITTO_FONTI o NON_VERIFICABILE oppure un documento citato e non esaminato; altrimenti BLOCCATO_DA_DATI")
+        elif data_blockers:
+            errors.append(f"outcome BLOCCATO_DA_FONTI: ci sono voci con importo ma senza dati che l'utente può dare in chat ({sorted(x for x in data_blockers if x)}: valuta, capex/opex, trattamento, orizzonte di una spesa ricorrente); la precedenza è BLOCCATO_DA_DATI, il documento mancante va nel motivo")
     if not summed or outcome in BLOCKED or outcome not in OUTCOMES:
         return errors
 
@@ -290,7 +334,7 @@ def validate(doc):
         ranks = [RANK[s] for (k, _a, s) in summed.values() if k in kinds]
         return min(ranks) if ranks else None
 
-    partial = bool(missing or not_summed)
+    partial = bool(missing or gaps)
     for key, kinds in (("capex_total", {"capex"}), ("opex_total", {"opex"}), ("total", KINDS)):
         r = results.get(key)
         tag = f"results.{key}"
@@ -324,7 +368,7 @@ def validate(doc):
         if not isinstance(got, list) or sorted(x for x in got if isinstance(x, str)) != exp or len(got) != len(exp):
             errors.append(f"results.{key}: ricalcolo dalle voci = {exp!r}")
     if results.get("partial") is not partial:
-        errors.append(f"results.partial: ricalcolo = {partial!r} (true se ci sono voci mancanti o non sommate)")
+        errors.append(f"results.partial: ricalcolo = {partial!r} (true se ci sono voci mancanti o con importo non sommato per dati mancanti; sunk_cost e iva_recuperabile sono esclusioni dichiarate, non lacune)")
 
     if not limits_ok:
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")

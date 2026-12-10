@@ -2,7 +2,7 @@
 
 1. **Contesto**: scenario, valuta (`null` se non detta), unità del periodo, orizzonte, prospettiva, baseline, dichiarazioni su imposte (incluso IVA), inflazione, costi già sostenuti (sunk) e valore residuo, data analisi.
 2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
-3. **Voci di costo** (una riga per importo e per periodo): identificativo, descrizione, categoria, `capex` o `opex`, importo (`null` se ignoto), valuta, periodo (indice, 0 = oggi), trattamento (`incrementale`, `sunk_cost`, `iva_recuperabile`), stato, fonte (tipo `documento` o `messaggio_utente`, riferimento, data, esaminata sì/no), note.
+3. **Voci di costo** (una riga per importo e per periodo): identificativo, descrizione, categoria, `capex` o `opex`, importo (`null` se ignoto), valuta, periodo (indice, 0 = oggi), trattamento (`incrementale`, `sunk_cost`, `iva_recuperabile`) con riferimento al messaggio dell'utente (`treatment_ref`), stato, fonte (tipo `documento` o `messaggio_utente`, riferimento, data, esaminata sì/no), note; opzionali: intervallo di stima (`amount_range`), data di una spesa già sostenuta (`incurred_on`), importo calcolato (`derived_from`), spesa ricorrente senza orizzonte (`recurrence`).
 4. **Totali**: CAPEX, OPEX e totale nominale, calcolati solo dalle voci con importo, valuta, tipo e trattamento incrementale noti; elenco delle voci sommate, mancanti e non sommate; indicazione di totale parziale.
 5. **Limiti**: ipotesi, esclusioni, voci mancanti, avvertenze.
 
