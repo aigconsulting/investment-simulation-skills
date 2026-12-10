@@ -216,6 +216,97 @@ class ValidateSensitivity(unittest.TestCase):
         b = copy.deepcopy(a); b["discount_rate"]["status"] = "DICHIARATO"
         self.bad(b, "value null richiede stato MANCANTE")
 
+    def test_rationale_null_allowed_placeholder_rejected(self):
+        a = sample(); a["alternatives"][0]["rationale"] = None
+        self.assertEqual(validate(a), [])
+        for ph in ("motivazione non fornita", "Variazione richiesta dall'utente; motivazione non fornita",
+                   "n.d.", "non indicato", "N/A", "-", "da definire", "nessuna motivazione"):
+            b = sample(); b["alternatives"][0]["rationale"] = ph
+            self.bad(b, "rationale")
+        b = sample(); b["alternatives"][0]["rationale"] = "scenario di stress chiesto dal CFO"
+        self.assertEqual(validate(b), [])
+
+    def test_context_placeholders_rejected(self):
+        for f in ("currency", "perspective", "baseline"):
+            a = sample(); a["context"][f] = "non indicato"
+            self.bad(a, f"context.{f}")
+        a = sample(); a["context"]["declarations"]["taxes"] = "n.d."
+        self.bad(a, "context.declarations.taxes")
+
+    def test_net_flows_percentage_alternative_allowed_with_rationale(self):
+        a = sample()
+        a["alternatives"][0].update(change="-10% dei flussi netti dei periodi 1-3 (periodo 0 escluso)",
+                                    rationale="variazione percentuale sui flussi netti, come chiesto dall'utente")
+        self.assertEqual(validate(a), [])
+
+    def test_rate_sensitivity_not_supported_as_alternative(self):
+        for drv in ("tasso", "Tasso di sconto", "discount_rate"):
+            a = sample(); a["alternatives"][0]["driver"] = drv
+            self.bad(a, "variazione del tasso non è supportata")
+        a = sample(); a["alternatives"][0]["driver"] = "tasso di crescita dei ricavi"
+        self.assertEqual(validate(a), [])
+
+    def _blocked_unknown_period(self):
+        a = sample()
+        a["context"]["period_unit"] = None
+        a["base_flows"]["status"] = "DA_CONFERMARE"
+        a["discount_rate"] = {"value": None, "period": None, "basis": None, "status": "DA_CONFERMARE",
+                              "declared_rate_percent": 7, "declared_period": None,
+                              "source": {"ref": "messaggio utente 2026-12-10", "date": "2026-12-10", "examined": False}}
+        a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
+        return a
+
+    def test_period_not_declared_blocks_and_is_da_confermare(self):
+        a = self._blocked_unknown_period()
+        self.assertEqual(validate(a), [])
+        # flussi dichiarati senza periodo: DICHIARATO rifiutato
+        b = copy.deepcopy(a); b["base_flows"]["status"] = "DICHIARATO"
+        b["base_flows"]["source"] = {"ref": "messaggio utente", "date": None, "examined": False}
+        self.bad(b, "DA_CONFERMARE (o IPOTESI)")
+        # flussi IPOTESI senza periodo: ammessi (stato non migliore di DA_CONFERMARE)
+        b = copy.deepcopy(a); b["base_flows"]["status"] = "IPOTESI"
+        self.assertEqual(validate(b), [])
+        # tasso dichiarato senza periodo con stato MANCANTE: rifiutato
+        b = copy.deepcopy(a); b["discount_rate"]["status"] = "MANCANTE"
+        self.bad(b, "DA_CONFERMARE se il periodo")
+        # DA_CONFERMARE senza il dato registrato: rifiutato
+        b = copy.deepcopy(a); b["discount_rate"]["declared_rate_percent"] = None
+        self.bad(b, "richiede declared_rate_percent")
+        # esito non bloccato: rifiutato
+        b = copy.deepcopy(a); b["outcome"] = "PARZIALE"
+        self.bad(b, "BLOCCATO_DA_DATI")
+
+    def test_rate_assumed_in_same_period_when_unit_unknown_is_rejected(self):
+        a = sample(); a["context"]["period_unit"] = None; a["discount_rate"]["period"] = None
+        self.bad(a, "non si assume lo stesso periodo")
+        a = sample(); a["context"]["period_unit"] = None
+        self.bad(a, "non si assume lo stesso periodo")
+
+    def test_rate_declared_period_known_but_flows_period_unknown(self):
+        a = self._blocked_unknown_period()
+        a["discount_rate"]["declared_period"] = "anno"; a["discount_rate"]["declared_rate_percent"] = 8
+        self.assertEqual(validate(a), [])
+        a["discount_rate"]["status"] = "MANCANTE"
+        self.bad(a, "DA_CONFERMARE se il periodo")
+
+    def test_horizon_unknown_blocks_calculation(self):
+        a = sample(); a["context"]["horizon_periods"] = None
+        self.bad(a, "orizzonte non dichiarato o ambiguo")
+        a["base_flows"]["status"] = "DA_CONFERMARE"
+        a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
+        a["discount_rate"] = {"value": None, "period": None, "basis": None, "status": "MANCANTE", "source": None}
+        self.assertEqual(validate(a), [])
+
+    def test_alternative_with_other_length_and_known_flows_not_stored(self):
+        a = sample()
+        n = a["alternatives"][1]["name"]
+        a["alternatives"][1].update(values=None, status="MANCANTE")
+        a["results"]["alternatives"][n] = {"npv": None, "delta": None, "status": "MANCANTE"}
+        a["limits"].append("Alternativa con 5 valori dichiarati dall'utente (DICHIARATO, messaggio 2026-12-10): -1, 2, 3, 4, 5; non calcolata, orizzonte diverso dalla base")
+        self.assertEqual(validate(a), [])
+        b = sample(); b["alternatives"][1]["values"] = [-110000, 30000, 40000, 50000, 60000]
+        self.bad(b, "stesso numero di periodi")
+
     def test_recompute_helper_consistent(self):
         a = sample(); a["alternatives"][0]["values"][1] += 5000; recompute(a)
         self.assertEqual(validate(a), [])
