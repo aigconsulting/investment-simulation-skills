@@ -64,6 +64,23 @@ class ValidateReturn(unittest.TestCase):
         a["results"]["npv"] = {"value": None, "status": "MANCANTE"}
         self.assertEqual(validate(a), [])
 
+    def test_partial_flows_only_in_blocked_sheet(self):
+        a = sample(); a["flows"] = {"values": [-60000, None, 25000, 30000], "status": "MANCANTE", "source": None}
+        a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
+        self.assertEqual(validate(a), [])
+        a["outcome"] = "PARZIALE"
+        self.bad(a, "valori null interni ammessi solo")
+        a = sample(); a["flows"]["values"][1] = None
+        self.bad(a, "valori null interni ammessi solo")
+
+    def test_basis_null_allowed_but_not_for_complete(self):
+        a = sample(); a["discount_rate"]["basis"] = None
+        self.assertEqual(validate(a), [])
+        a["outcome"] = "COMPLETO"
+        self.bad(a, "nominale/reale non indicato")
+        a = sample(); a["discount_rate"]["basis"] = "boh"
+        self.bad(a, "discount_rate.basis")
+
     def test_rate_must_exceed_minus_one(self):
         a = sample(); a["discount_rate"]["value"] = -1
         self.bad(a, "maggiore di -1")
