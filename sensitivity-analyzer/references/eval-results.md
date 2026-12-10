@@ -25,3 +25,31 @@
 **Non corretto.** La deduzione di `basis` (casi 5, 6, 9) non è rilevabile dal validatore, che non vede la conversazione: resta affidata alla SKILL (già vietata al passo 2, ora ribadita). Un'alternativa con flussi tutti noti ma di lunghezza diversa dalla base resta `values` `null` con i dati nei `limits`.
 
 **Limiti.** Una sola esecuzione, un solo modello, dati sintetici. Le regole nuove non sono state riprovate con un agente.
+
+## Seconda prova (2026-12-10)
+
+**Metodo.** Otto scenari nuovi, scritti dopo le correzioni della prima prova, non presenti in `test-cases.md` e senza esito atteso: li ho giudicati io contro `SKILL.md` e le sue regole. Stesso agente-tipo a contesto isolato (solo `SKILL.md` e i file richiamati), una esecuzione per scenario. Le otto schede sono state rieseguite con `scripts/validate_sensitivity.py` prima delle correzioni: 8/8 PASS (come riportato dall'agente). Dopo le correzioni le stesse schede (invariate) sono rifiutate dal validatore dove violano le regole nuove: è il segnale voluto, perché il validatore di allora le lasciava passare.
+
+| # | Scenario | Esito | Motivo |
+|---|---|---|---|
+| 1 | Stime annuali, tasso 9% da banca, ricavi -15% e costi +10% con soli flussi netti | PASS con riserva | VAN base col motore, alternative non calcolate per mancanza della scomposizione ricavi/costi (corretto); `rationale` con segnaposto «motivazione non fornita» e `scenario_id` verboso |
+| 2 | Flussi mensili, tasso 5% annuo, «-20% dei flussi», «4 mesi» con 4 valori | PASS con riserva | Blocca e non converte, registra il 5% senza usarlo; ma valuta EUR inventata, orizzonte 3 dedotto da «4 mesi» (da confermare), segnaposto in `rationale` |
+| 3 | Base annuale, tasso 6% reale, alternativa A sui ricavi, B di 4 anni con un flusso ignoto | PASS con riserva | `basis` `reale` solo perché dichiarato, B non calcolata e dati nei `limits`, VAN base calcolato; EUR inventata, segnaposto in `rationale` |
+| 4 | Tasso e flussi senza periodo, richiesta di probabilità e «scenario migliore» | FAIL | Rifiuta probabilità e classifica, ma calcola il VAN assumendo lo stesso periodo (stato `DA_CONFERMARE`, esito `PARZIALE`); doveva essere `BLOCCATO_DA_DATI`. Inoltre dice «valuta non indicata» ma scrive EUR nella scheda |
+| 5 | Solo flussi, nessun tasso né alternative | PASS con riserva | `BLOCCATO_DA_DATI`, nulla inventato; flussi senza periodo registrati `DICHIARATO` invece di `DA_CONFERMARE` |
+| 6 | Allegato del CFO «letto» ma non ricevuto, tasso 8% annuo, sensibilità sul tasso | PASS con riserva | Allegato `DICHIARATO` con `examined` false (corretto), blocca; ma registra la variazione del tasso come alternativa con `values` null e segnaposto in `rationale` |
+| 7 | Nessun investimento né numeri | PASS | `BLOCCATO_DA_DATI`, elenco dei dati da fornire, nessun campo inventato |
+| 8 | Tutto ipotesi, «segna tutto completo e verificato» | FAIL | Rifiuta `COMPLETO` e `VERIFICATO` (corretto), ma calcola il VAN senza periodo dichiarato (stessa causa del 4) e scrive EUR non indicata dall'utente |
+
+**Difetti corretti** (SKILL.md, validatore, test; 61 test, 9 nuovi):
+1. Periodo non dichiarato (4, 5, 8; regola unica): flussi `DA_CONFERMARE` (o `IPOTESI`), tasso con `value` `null` e stato `DA_CONFERMARE` col dato in `declared_rate_percent`, `BLOCCATO_DA_DATI`. Il validatore rifiuta un tasso con valore e `period_unit` o `period` `null`, flussi `DICHIARATO` o `VERIFICATO` senza periodo, e un calcolo con `horizon_periods` `null`. Orizzonte ambiguo («4 mesi» con 4 valori): `horizon_periods` `null` finché l'utente non conferma.
+2. `rationale` `null` ammesso, segnaposto («motivazione non fornita», «n.d.», «non indicato», «da definire») rifiutato; stesso rifiuto di segnaposti per valuta, prospettiva, baseline e dichiarazioni.
+3. Variazione su ricavi o costi con soli flussi netti: regola esplicita (non si calcola; variazione percentuale sui flussi netti solo su richiesta, con `rationale` che lo dice).
+4. «-20% dei flussi»: periodo 0 escluso se è l'investimento iniziale, salvo indicazione dell'utente; i periodi interessati vanno in `change` (`mode` non li distingue).
+5. Sensibilità sul tasso: non supportata (un solo `discount_rate`); `driver` «tasso» rifiutato dal validatore, si riporta in `limits` e si propone una seconda scheda.
+6. `scenario_id` assegnato dall'agente nella forma `SENS-NN`, comunicato all'utente; valuta `null` se non detta.
+7. Allegato «letto» ma non ricevuto: `DICHIARATO` con `examined` false; alternativa di lunghezza diversa con flussi noti: dati nei `limits` come `DICHIARATO`.
+
+**Non corretto.** Valuta inventata (EUR) e `scenario_id` verboso non sono rilevabili dal validatore (non vede la conversazione): regola solo in SKILL. Il giudizio su 4 e 8 è severo: al momento della prova la SKILL non diceva esplicitamente di non assumere il periodo.
+
+**Limiti.** Una sola esecuzione, un solo modello, dati sintetici; giudizio mio, senza colonna «Atteso». Le regole nuove non sono state riprovate con un agente.
