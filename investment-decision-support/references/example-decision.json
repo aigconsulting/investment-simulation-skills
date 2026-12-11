@@ -1,0 +1,233 @@
+{
+  "context": {
+    "scenario_id": "DEC-01 (dato sintetico)",
+    "decision_question": "Quale assetto adottare per la linea di confezionamento: nessun intervento, acquisto o noleggio",
+    "currency": "EUR",
+    "perspective": "impresa, al lordo delle imposte",
+    "baseline": "nessun intervento",
+    "as_of": "2026-03-01"
+  },
+  "analysis_type": "scheda_supporto_decisione",
+  "outcome": "PARZIALE",
+  "outcome_reason": "Per il criterio C2 l'acquisto non ha evidenza, il noleggio non ha l'importo iniziale di C1 e C3 è solo proposto; nessuna decisione dichiarata dall'utente",
+  "criteria": [
+    {
+      "id": "C1",
+      "label": "Esborso iniziale",
+      "description": "Esborso iniziale sostenibile dall'impresa, secondo l'utente",
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "weight": null,
+      "threshold": {
+        "value": 80000,
+        "unit": "EUR",
+        "direction": "massimo"
+      }
+    },
+    {
+      "id": "C2",
+      "label": "Flessibilità contrattuale",
+      "description": "Possibilità di cambiare assetto nel corso del periodo",
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "weight": null,
+      "threshold": null
+    },
+    {
+      "id": "C3",
+      "label": "Impatto sul personale",
+      "description": "Criterio proposto dall'agente, da far confermare",
+      "status": "PROPOSTA",
+      "source": null,
+      "weight": null,
+      "threshold": null
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "A1",
+      "kind": "baseline",
+      "description": "Nessun intervento sulla linea",
+      "note": null,
+      "scenario_ref": null
+    },
+    {
+      "id": "A2",
+      "kind": "alternativa",
+      "description": "Acquisto dell'impianto",
+      "note": null,
+      "scenario_ref": null
+    },
+    {
+      "id": "A3",
+      "kind": "alternativa",
+      "description": "Noleggio dell'impianto",
+      "note": null,
+      "scenario_ref": null
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "label": "Esborso iniziale nessun intervento",
+      "alternative_id": "A1",
+      "criterion_id": "C1",
+      "value": 0,
+      "unit": "EUR",
+      "text": null,
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "note": "Zero dichiarato espressamente dall'utente"
+    },
+    {
+      "id": "E2",
+      "label": "Esborso iniziale acquisto",
+      "alternative_id": "A2",
+      "criterion_id": "C1",
+      "value": 95000,
+      "unit": "EUR",
+      "text": null,
+      "status": "VERIFICATO",
+      "source": {
+        "kind": "documento",
+        "ref": "Preventivo del fornitore A del 2026-02-20",
+        "date": "2026-02-20",
+        "examined": true
+      },
+      "note": null
+    },
+    {
+      "id": "E3",
+      "label": "Esborso iniziale noleggio",
+      "alternative_id": "A3",
+      "criterion_id": "C1",
+      "value": null,
+      "unit": "EUR",
+      "text": null,
+      "status": "MANCANTE",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "E4",
+      "label": "Flessibilità nessun intervento",
+      "alternative_id": "A1",
+      "criterion_id": "C2",
+      "value": null,
+      "unit": null,
+      "text": null,
+      "status": "NON_APPLICABILE",
+      "source": null,
+      "note": "Nessun contratto da modificare"
+    },
+    {
+      "id": "E5",
+      "label": "Flessibilità noleggio",
+      "alternative_id": "A3",
+      "criterion_id": "C2",
+      "value": null,
+      "unit": null,
+      "text": "Contratto con recesso anticipato, secondo l'utente",
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "note": null
+    },
+    {
+      "id": "E6",
+      "label": "Flessibilità acquisto",
+      "alternative_id": "A2",
+      "criterion_id": "C2",
+      "value": null,
+      "unit": null,
+      "text": null,
+      "status": "MANCANTE",
+      "source": null,
+      "note": null
+    }
+  ],
+  "gaps": [
+    {
+      "id": "G1",
+      "evidence_id": "E3",
+      "alternative_id": null,
+      "criterion_id": null,
+      "description": "Manca l'importo iniziale del noleggio",
+      "source_category": "offerta del locatore"
+    },
+    {
+      "id": "G2",
+      "evidence_id": "E6",
+      "alternative_id": null,
+      "criterion_id": null,
+      "description": "Manca l'evidenza sulla flessibilità dell'acquisto",
+      "source_category": "condizioni contrattuali del fornitore"
+    }
+  ],
+  "questions": [
+    "Qual è l'importo iniziale del noleggio e in quale documento è indicato?",
+    "Vuoi confermare, modificare o togliere il criterio proposto C3?",
+    "Hai già assunto una decisione? In tal caso indica dove è registrata (messaggio, verbale, data)."
+  ],
+  "decision": {
+    "status": "MANCANTE",
+    "chosen_alternative_id": null,
+    "source": null
+  },
+  "results": {
+    "coverage": [
+      {
+        "alternative_id": "A1",
+        "covered_criteria": [
+          "C1",
+          "C2"
+        ],
+        "uncovered_criteria": []
+      },
+      {
+        "alternative_id": "A2",
+        "covered_criteria": [
+          "C1"
+        ],
+        "uncovered_criteria": [
+          "C2"
+        ]
+      },
+      {
+        "alternative_id": "A3",
+        "covered_criteria": [
+          "C2"
+        ],
+        "uncovered_criteria": [
+          "C1"
+        ]
+      }
+    ],
+    "units_mismatch": [],
+    "partial": true
+  },
+  "limits": [
+    "La scheda raccoglie criteri dichiarati dall'utente ed evidenze con stato: non indica quale alternativa scegliere né ne valuta la convenienza",
+    "Nessun peso o soglia è imposto: solo quelli dichiarati dall'utente",
+    "Nessun parere o consulenza legale o finanziaria; nessuna ammissibilità né merito creditizio"
+  ]
+}
