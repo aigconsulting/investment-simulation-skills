@@ -23,6 +23,8 @@ jobs:
         run: python3 scripts/validate_cost_analysis.py investment-cost-analyzer/references/example-cost.json
       - name: Validazione della scheda di esempio (flussi di cassa)
         run: python3 scripts/validate_cash_flow.py cash-flow-simulator/references/example-cash-flow.json
+      - name: Validazione della scheda di esempio (finanziamenti)
+        run: python3 scripts/validate_financing.py financing-scenario-comparator/references/example-financing.json
       - name: Vocabolario di stati (skills-core, commit fissato)
         uses: actions/checkout@v4
         with:

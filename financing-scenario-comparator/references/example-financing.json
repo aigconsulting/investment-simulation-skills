@@ -1,0 +1,268 @@
+{
+  "context": {
+    "scenario_id": "FIN-01 (dato sintetico)",
+    "currency": "EUR",
+    "period_unit": "anno",
+    "horizon_periods": 8,
+    "perspective": "impresa, al lordo delle imposte",
+    "baseline": "nessun investimento",
+    "declarations": {
+      "taxes": "escluse",
+      "inflation": "importi nominali, esclusa",
+      "contributions": "registrati ma non sottratti dai pagamenti"
+    },
+    "as_of": "2026-03-01"
+  },
+  "analysis_type": "scheda_finanziamenti",
+  "outcome": "PARZIALE",
+  "outcome_reason": "Tasso del credito in IPOTESI, commissioni del credito MANCANTI e garanzie richieste non note: scenari S2 e S4 non completi",
+  "scenarios": [
+    {
+      "id": "S1",
+      "type": "autofinanziamento",
+      "description": "Copertura con liquidità propria (dato sintetico)",
+      "note": null,
+      "terms": {
+        "principal": {
+          "value": 100000,
+          "unit": "EUR",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "S2",
+      "type": "credito",
+      "description": "Finanziamento bancario a rata costante (dato sintetico)",
+      "note": "Tasso ipotizzato dall'utente, non da un'offerta",
+      "terms": {
+        "principal": {
+          "value": 100000,
+          "unit": "EUR",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "periodic_rate": {
+          "value": 0.06,
+          "unit": "anno",
+          "status": "IPOTESI",
+          "source": null,
+          "note": null
+        },
+        "periods": {
+          "value": 5,
+          "unit": "anno",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "upfront_fee": {
+          "value": null,
+          "unit": "EUR",
+          "status": "MANCANTE",
+          "source": null,
+          "note": null
+        },
+        "collateral": {
+          "value": null,
+          "unit": null,
+          "status": "MANCANTE",
+          "source": null,
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "S3",
+      "type": "leasing",
+      "description": "Leasing con anticipo e riscatto (dato sintetico)",
+      "note": null,
+      "terms": {
+        "installment": {
+          "value": 22000,
+          "unit": "EUR",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "periods": {
+          "value": 5,
+          "unit": "anno",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "advance_payment": {
+          "value": 10000,
+          "unit": "EUR",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "redemption": {
+          "value": 5000,
+          "unit": "EUR",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "upfront_fee": {
+          "value": null,
+          "unit": "EUR",
+          "status": "NON_APPLICABILE",
+          "source": null,
+          "note": "L'utente dichiara assenti commissioni di istruttoria"
+        }
+      }
+    },
+    {
+      "id": "S4",
+      "type": "finanza_agevolata",
+      "description": "Finanziamento agevolato con contributo ipotizzato (dato sintetico)",
+      "note": "Il contributo è registrato ma non è sottratto dai pagamenti",
+      "terms": {
+        "principal": {
+          "value": 100000,
+          "unit": "EUR",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "periodic_rate": {
+          "value": 0.01,
+          "unit": "anno",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "periods": {
+          "value": 8,
+          "unit": "anno",
+          "status": "DICHIARATO",
+          "source": {
+            "kind": "messaggio_utente",
+            "ref": "messaggio dell'utente del 2026-03-01",
+            "date": "2026-03-01",
+            "examined": false
+          },
+          "note": null
+        },
+        "upfront_fee": {
+          "value": null,
+          "unit": "EUR",
+          "status": "NON_APPLICABILE",
+          "source": null,
+          "note": null
+        },
+        "grant_amount": {
+          "value": 15000,
+          "unit": "EUR",
+          "status": "IPOTESI",
+          "source": null,
+          "note": null
+        },
+        "collateral": {
+          "value": null,
+          "unit": null,
+          "status": "MANCANTE",
+          "source": null,
+          "note": null
+        }
+      }
+    }
+  ],
+  "results": {
+    "by_scenario": [
+      {
+        "scenario_id": "S1",
+        "method": "fondi_propri",
+        "installment": null,
+        "total_interest": null,
+        "total_nominal_outflows": 100000,
+        "status": "DICHIARATO"
+      },
+      {
+        "scenario_id": "S2",
+        "method": "loan_schedule",
+        "installment": 23739.64004311896,
+        "total_interest": 18698.20021559481,
+        "total_nominal_outflows": null,
+        "status": "IPOTESI"
+      },
+      {
+        "scenario_id": "S3",
+        "method": "pagamenti_espliciti",
+        "installment": 22000,
+        "total_interest": null,
+        "total_nominal_outflows": 125000,
+        "status": "DICHIARATO"
+      },
+      {
+        "scenario_id": "S4",
+        "method": "loan_schedule",
+        "installment": 13069.029204331538,
+        "total_interest": 4552.2336346523,
+        "total_nominal_outflows": 104552.2336346523,
+        "status": "DA_CONFERMARE"
+      }
+    ],
+    "not_computed_ids": [],
+    "comparable_horizon": null,
+    "partial": true
+  },
+  "limits": [
+    "Condizioni sintetiche, non verificate",
+    "Importi nominali: durate diverse, nessun confronto a pari orizzonte",
+    "Il contributo ipotizzato di S4 non riduce i pagamenti e non implica concessione",
+    "Nessuna garanzia di concessione né valutazione di convenienza, ammissibilità o merito creditizio",
+    "Il tasso è per periodo e non è convertito: l'unità è quella dichiarata"
+  ]
+}
