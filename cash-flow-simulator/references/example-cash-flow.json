@@ -1,0 +1,216 @@
+{
+  "context": {
+    "scenario_id": "CF-01 (dato sintetico)",
+    "currency": "EUR",
+    "period_unit": "anno",
+    "horizon_periods": 3,
+    "perspective": "progetto_non_finanziato",
+    "baseline": "nessun investimento",
+    "declarations": {
+      "taxes": "escluse",
+      "working_capital": "escluso",
+      "residual": null,
+      "contributions": "esclusi finché non concessi"
+    },
+    "opening_balance": {
+      "value": 5000,
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "note": null
+    },
+    "as_of": "2026-03-01"
+  },
+  "analysis_type": "scheda_flussi",
+  "outcome": "PARZIALE",
+  "outcome_reason": "Importi sintetici in IPOTESI, costi operativi dell'anno 3 MANCANTI e valore residuo ignoto: il cumulato si ferma all'anno 2",
+  "flows": [
+    {
+      "id": "F1",
+      "description": "Acquisto macchinario (dato sintetico)",
+      "category": "investimento",
+      "direction": "uscita",
+      "basis": "cassa",
+      "amount": 50000,
+      "currency": "EUR",
+      "period": 0,
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "F2",
+      "description": "Incassi da vendite, anno 1",
+      "category": "incassi_operativi",
+      "direction": "entrata",
+      "basis": "cassa",
+      "amount": 30000,
+      "currency": "EUR",
+      "period": 1,
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "F3",
+      "description": "Incassi da vendite, anno 2",
+      "category": "incassi_operativi",
+      "direction": "entrata",
+      "basis": "cassa",
+      "amount": 35000,
+      "currency": "EUR",
+      "period": 2,
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "F4",
+      "description": "Incassi da vendite, anno 3",
+      "category": "incassi_operativi",
+      "direction": "entrata",
+      "basis": "cassa",
+      "amount": 40000,
+      "currency": "EUR",
+      "period": 3,
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "F5",
+      "description": "Costi operativi, anno 1",
+      "category": "costi_operativi",
+      "direction": "uscita",
+      "basis": "cassa",
+      "amount": 10000,
+      "currency": "EUR",
+      "period": 1,
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "F6",
+      "description": "Costi operativi, anno 2",
+      "category": "costi_operativi",
+      "direction": "uscita",
+      "basis": "cassa",
+      "amount": 10000,
+      "currency": "EUR",
+      "period": 2,
+      "status": "IPOTESI",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "F7",
+      "description": "Costi operativi, anno 3",
+      "category": "costi_operativi",
+      "direction": "uscita",
+      "basis": "cassa",
+      "amount": null,
+      "currency": "EUR",
+      "period": 3,
+      "status": "MANCANTE",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "F8",
+      "description": "Quota di ammortamento del macchinario (risultato contabile)",
+      "category": "altro",
+      "direction": "uscita",
+      "basis": "contabile",
+      "amount": 10000,
+      "currency": "EUR",
+      "period": 1,
+      "status": "IPOTESI",
+      "source": null,
+      "note": "Non è cassa: l'esborso è già in F1"
+    },
+    {
+      "id": "F9",
+      "description": "Contributo ipotizzato, non concesso",
+      "category": "contributo",
+      "direction": "entrata",
+      "basis": "cassa",
+      "amount": 20000,
+      "currency": "EUR",
+      "period": 2,
+      "status": "IPOTESI",
+      "source": null,
+      "note": "Potenziale: non è un'entrata certa e non si somma"
+    }
+  ],
+  "results": {
+    "net_by_period": [
+      {
+        "period": 0,
+        "net": -50000,
+        "status": "IPOTESI",
+        "complete": true
+      },
+      {
+        "period": 1,
+        "net": 20000,
+        "status": "IPOTESI",
+        "complete": true
+      },
+      {
+        "period": 2,
+        "net": 25000,
+        "status": "IPOTESI",
+        "complete": true
+      },
+      {
+        "period": 3,
+        "net": 40000,
+        "status": "IPOTESI",
+        "complete": false
+      }
+    ],
+    "total_net": {
+      "value": 35000,
+      "status": "IPOTESI"
+    },
+    "cumulative": {
+      "through_period": 2,
+      "balances": [
+        -45000.0,
+        -25000.0,
+        0.0
+      ],
+      "minimum_balance": -45000.0,
+      "funding_gap": 45000.0,
+      "status": "IPOTESI"
+    },
+    "summed_ids": [
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6"
+    ],
+    "missing_ids": [
+      "F7"
+    ],
+    "not_summed_ids": [
+      "F8",
+      "F9"
+    ],
+    "partial": true
+  },
+  "limits": [
+    "Importi sintetici, non verificati",
+    "Periodo 3 incompleto: F7 è MANCANTE e non vale zero; il cumulato arriva solo al periodo 2",
+    "Ammortamento (F8) escluso: risultato contabile, non cassa",
+    "Contributo F9 non concesso: escluso dalle entrate",
+    "Nessuna garanzia di rendimento né valutazione di convenienza o ammissibilità"
+  ]
+}
