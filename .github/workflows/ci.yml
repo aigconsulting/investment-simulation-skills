@@ -27,6 +27,8 @@ jobs:
         run: python3 scripts/validate_financing.py financing-scenario-comparator/references/example-financing.json
       - name: Validazione della scheda di esempio (supporto alla decisione)
         run: python3 scripts/validate_decision_support.py investment-decision-support/references/example-decision.json
+      - name: Validazione della scheda di esempio (scenari)
+        run: python3 scripts/validate_scenario_design.py investment-scenario-designer/references/example-scenarios.json
       - name: Vocabolario di stati (skills-core, commit fissato)
         uses: actions/checkout@v4
         with:

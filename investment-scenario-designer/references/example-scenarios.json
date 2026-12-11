@@ -1,0 +1,221 @@
+{
+  "context": {
+    "scenario_id": "SCN-01 (dato sintetico)",
+    "objective": "Aumentare la capacità della linea di confezionamento",
+    "currency": "EUR",
+    "period_unit": "anno",
+    "horizon_periods": 5,
+    "perspective": "impresa, al lordo delle imposte",
+    "declarations": {
+      "taxes": "escluse",
+      "inflation": "importi nominali, esclusa",
+      "contributions": "nessun contributo assunto"
+    },
+    "as_of": "2026-03-01"
+  },
+  "analysis_type": "scheda_scenari",
+  "outcome": "PARZIALE",
+  "outcome_reason": "Mancano il canone del noleggio, il costo operativo della nuova linea e il contributo; il volume della nuova linea è un'ipotesi dell'utente da confermare",
+  "constraints": [
+    {
+      "id": "V1",
+      "description": "Nessun fermo della linea oltre la pausa estiva",
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "note": null
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "S0",
+      "kind": "baseline",
+      "description": "Nessun intervento sulla linea esistente",
+      "note": null
+    },
+    {
+      "id": "S1",
+      "kind": "alternativa",
+      "description": "Acquisto di una nuova linea",
+      "note": null
+    },
+    {
+      "id": "S2",
+      "kind": "alternativa",
+      "description": "Noleggio di una linea",
+      "note": null
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "H1",
+      "scenario_id": "S0",
+      "kind": "volume",
+      "name": "Volume annuo di pezzi",
+      "value": 12000,
+      "unit": "pezzi",
+      "period": null,
+      "essential": true,
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "note": null
+    },
+    {
+      "id": "H2",
+      "scenario_id": "S0",
+      "kind": "costo",
+      "name": "Manutenzione annua della linea esistente",
+      "value": 8000,
+      "unit": "EUR",
+      "period": 1,
+      "essential": true,
+      "status": "DICHIARATO",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "note": null
+    },
+    {
+      "id": "H3",
+      "scenario_id": "S1",
+      "kind": "investimento",
+      "name": "Esborso iniziale della nuova linea",
+      "value": 95000,
+      "unit": "EUR",
+      "period": 0,
+      "essential": true,
+      "status": "VERIFICATO",
+      "source": {
+        "kind": "documento",
+        "ref": "Preventivo del fornitore A del 2026-02-20",
+        "date": "2026-02-20",
+        "examined": true
+      },
+      "note": null
+    },
+    {
+      "id": "H4",
+      "scenario_id": "S1",
+      "kind": "volume",
+      "name": "Volume annuo di pezzi con la nuova linea",
+      "value": 15000,
+      "unit": "pezzi",
+      "period": null,
+      "essential": true,
+      "status": "IPOTESI",
+      "source": {
+        "kind": "messaggio_utente",
+        "ref": "messaggio dell'utente del 2026-03-01",
+        "date": "2026-03-01",
+        "examined": false
+      },
+      "note": "Ipotesi di lavoro dell'utente, non verificata"
+    },
+    {
+      "id": "H5",
+      "scenario_id": "S1",
+      "kind": "costo",
+      "name": "Costo operativo annuo della nuova linea",
+      "value": null,
+      "unit": "EUR",
+      "period": null,
+      "essential": true,
+      "status": "MANCANTE",
+      "source": null,
+      "note": null
+    },
+    {
+      "id": "H6",
+      "scenario_id": "S1",
+      "kind": "contributo",
+      "name": "Contributo pubblico sull'investimento",
+      "value": null,
+      "unit": "EUR",
+      "period": null,
+      "essential": false,
+      "status": "MANCANTE",
+      "source": null,
+      "note": "Nessun contributo assunto senza atto di concessione"
+    },
+    {
+      "id": "H7",
+      "scenario_id": "S2",
+      "kind": "costo",
+      "name": "Canone annuo del noleggio",
+      "value": null,
+      "unit": "EUR",
+      "period": null,
+      "essential": true,
+      "status": "MANCANTE",
+      "source": null,
+      "note": null
+    }
+  ],
+  "questions": [
+    "Qual è il canone annuo del noleggio e in quale documento è indicato?",
+    "Qual è il costo operativo annuo della nuova linea?",
+    "Il volume di H4 è un tuo parametro da usare o solo un'ipotesi da testare?",
+    "Esiste un atto di concessione per un contributo sull'investimento?"
+  ],
+  "results": {
+    "by_scenario": [
+      {
+        "scenario_id": "S0",
+        "assumption_ids": [
+          "H1",
+          "H2"
+        ],
+        "open_ids": [],
+        "hypothesis_ids": [],
+        "ready": true
+      },
+      {
+        "scenario_id": "S1",
+        "assumption_ids": [
+          "H3",
+          "H4",
+          "H5",
+          "H6"
+        ],
+        "open_ids": [
+          "H5",
+          "H6"
+        ],
+        "hypothesis_ids": [
+          "H4"
+        ],
+        "ready": false
+      },
+      {
+        "scenario_id": "S2",
+        "assumption_ids": [
+          "H7"
+        ],
+        "open_ids": [
+          "H7"
+        ],
+        "hypothesis_ids": [],
+        "ready": false
+      }
+    ],
+    "baseline_id": "S0",
+    "partial": true
+  },
+  "limits": [
+    "La scheda registra parametri dichiarati dall'utente con fonte e stato: non inventa valori, non assegna probabilità e non fa previsioni",
+    "Nessun contributo pubblico è assunto",
+    "Gli scenari pronti vanno poi analizzati con sensitivity-analyzer, investment-return-analyzer e cash-flow-simulator; nessun parere o consulenza"
+  ]
+}
