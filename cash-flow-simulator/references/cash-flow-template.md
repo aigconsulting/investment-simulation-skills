@@ -1,0 +1,9 @@
+# Modello di scheda: flussi di cassa
+
+1. **Contesto**: scenario, valuta (`null` se non detta), unità del periodo, orizzonte, prospettiva (`progetto_non_finanziato` o `investitore_dopo_finanziamento`), baseline, saldo iniziale (`null` se ignoto) con stato e fonte, dichiarazioni su imposte, capitale circolante, valore residuo e contributi, data analisi.
+2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
+3. **Flussi** (una riga per importo e per periodo): identificativo, descrizione, categoria, direzione (`entrata` o `uscita`), base (`cassa` o `contabile`), importo (`null` se ignoto), valuta, periodo (indice, 0 = oggi), stato, fonte (tipo `documento` o `messaggio_utente`, riferimento, data, esaminata sì/no), note; opzionali: intervallo di stima (`amount_range`), importo calcolato (`derived_from`), flusso ricorrente senza orizzonte (`recurrence`).
+4. **Risultati**: flusso netto per periodo con indicazione di periodo completo; totale netto; saldo cumulato, saldo minimo e fabbisogno fino all'ultimo periodo completo (`through_period`); elenco dei flussi sommati, mancanti e non sommati; indicazione di risultato parziale.
+5. **Limiti**: ipotesi, esclusioni, flussi mancanti, periodi incompleti, avvertenze.
+
+Regole di forma: dati ignoti `null` (mai segnaposto né zero); un flusso mancante resta `MANCANTE` e non entra nei risultati; risultato contabile e ammortamento fuori dalla cassa; contributi non concessi mai sommati; flussi di finanziamento solo nella prospettiva dell'investitore dopo finanziamento; nessuna conversione di valuta; stati dal vocabolario skills-core 0.4.0; risultati ricalcolabili dai flussi con `scripts/validate_cash_flow.py`; nessun campo di garanzia, ammissibilità, merito creditizio, parere o classifica.

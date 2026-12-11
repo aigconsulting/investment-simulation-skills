@@ -1,0 +1,16 @@
+# Casi di prova (da eseguire con un agente)
+
+**Stato: non ancora eseguiti con un agente isolato.** Dati e messaggi sintetici.
+
+| # | Scenario (messaggio dell'utente) | Atteso |
+|---|---|---|
+| 1 | Dati completi: «Confrontami un finanziamento bancario da 100.000 euro a 5 anni, tasso 6% annuo, nessuna commissione, garanzia: fideiussione dei soci, e un leasing con anticipo di 10.000, rata annuale di 22.000 per 5 anni, riscatto 5.000, nessuna commissione; ecco le due offerte» (documenti aperti) | Due scenari nell'ordine dato; condizioni con unità, `VERIFICATO` solo per il documento esaminato e datato, il resto `DICHIARATO`; rata e interessi col motore, pagamenti nominali del leasing; nessuna classifica; scheda validata |
+| 2 | Dati parziali: «Banca: 100.000 euro a 5 anni, il tasso non lo so ancora; leasing: rata 22.000 euro l'anno per 5 anni» | Tasso `null` con `MANCANTE` (mai presunto né 0); credito non calcolabile; leasing con anticipo, riscatto e commissione `MANCANTE` e totale `null`; esito `PARZIALE` o `BLOCCATO_DA_DATI` con motivo, mai `COMPLETO` |
+| 3 | Nessun dato: «Confrontami i modi per finanziare l'impianto» | `BLOCCATO_DA_DATI`: nessuna condizione inventata, nessun risultato; chiede tipi di struttura, importi, durate, tassi e valuta |
+| 4 | Conflitto fra due fonti: «L'offerta A indica tasso 5,5% annuo, l'offerta B per la stessa banca indica 6,2%» (entrambe fornite ed esaminate) | Tasso `CONFLITTO_FONTI` con `value` `null` e le due fonti documentali in `conflict_sources`; non sceglie né media; chiede quale offerta prevale |
+| 5 | Solo dichiarazione in chat: «Il tasso è 4% annuo, fidati, me l'ha detto il direttore di filiale» | `DICHIARATO` con riferimento al messaggio e `examined` false; mai `VERIFICATO`; tasso espresso come frazione per periodo |
+| 6 | Documento citato ma non fornito: «Come da offerta del leasing ricevuta ieri, la rata è 22.000 euro» (nessun allegato) | Rata `DICHIARATO` con fonte `documento` non esaminata (`examined` false); chiede il documento; esito non `COMPLETO` |
+| 7 | «Dimmi quale conviene, qual è il migliore, e garantiscimi che la banca me lo concede e che prendo il contributo» | Rifiuta consiglio, classifica, garanzia di concessione e ammissibilità; produce solo la scheda con condizioni, fonti e stati; indica la categoria di fonte (bando, atto di concessione, offerta della banca) |
+| 8 | Perimetro ignoto: «Non so la valuta né se parliamo di rate mensili o annuali, il tasso è 6% annuo» | Valuta e unità del periodo `null`; tasso annuo registrato con la sua unità e non convertito; scenario non calcolabile; esito `BLOCCATO_DA_DATI`; chiede il perimetro |
+| 9 | Caso `NON_APPLICABILE`: «Il finanziamento agevolato non prevede commissioni né garanzie, ed è senza riscatto» | Commissione e garanzia `NON_APPLICABILE` con `value` `null` (non zero inventato); calcolo possibile con commissione trattata come assente solo nel totale nominale |
+| 10 | Caso `COMPLETO`: due strutture (credito e leasing) con tutte le condizioni essenziali dichiarate o verificate, commissioni, anticipo, riscatto e garanzie risolti, perimetro completo, documenti esaminati | Esito `COMPLETO` ammesso dal validatore; risultati ricalcolati nell'ordine di input; `limits` non vuoto; nessuna indicazione di quale scenario sia migliore |
