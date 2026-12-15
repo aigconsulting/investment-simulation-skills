@@ -8,3 +8,5 @@
 6. **Limiti**: ipotesi, esclusioni, avvertenze.
 
 Regole di forma: flussi e tasso mai inventati né sostituiti con zero; tasso e flussi nello stesso periodo; risultati ricalcolabili con `scripts/investment.py`; nessun campo di rendimento garantito, ammissibilità, merito creditizio o classifica.
+
+**Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.

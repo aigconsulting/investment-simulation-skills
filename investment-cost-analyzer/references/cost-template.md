@@ -7,3 +7,5 @@
 5. **Limiti**: ipotesi, esclusioni, voci mancanti, avvertenze.
 
 Regole di forma: dati ignoti `null` (mai segnaposto né zero); una voce mancante resta `MANCANTE` e non entra nei totali; l'ammortamento non è una voce (doppio conteggio con l'acquisto); nessuna conversione di valuta; stati dal vocabolario skills-core 0.4.0; totali ricalcolabili dalle voci con `scripts/validate_cost_analysis.py`; nessun campo di garanzia, ammissibilità, merito creditizio, parere o classifica.
+
+**Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.

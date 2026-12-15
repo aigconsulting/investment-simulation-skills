@@ -11,3 +11,5 @@
 9. **Limiti**: esclusioni, ipotesi, avvertenze (nessun parere, nessuna raccomandazione, nessuna garanzia).
 
 Regole di forma: dati ignoti `null` (mai segnaposto né zero); pesi e soglie mai imposti; cifre solo nei campi numerici; riferimenti a id esistenti; stati dal vocabolario skills-core 0.4.0; copertura ricalcolabile con `scripts/validate_decision_support.py`; nessun campo di punteggio, classifica, raccomandazione, parere, garanzia, ammissibilità o merito creditizio.
+
+**Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.

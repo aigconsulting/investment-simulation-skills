@@ -42,5 +42,8 @@ Chiavi essenziali della scheda JSON:
 
 Restituire input, formula (somma dei soli importi noti), risultato, unità, periodo, fonte e limiti.
 
+## Richieste rifiutate
+Le richieste dell'utente che la skill non soddisfa (garanzie, giudizi, «migliore», classifiche, «consigliami», ammissibilità, concessione, merito creditizio, probabilità, previsioni, punteggi) si rifiutano nel testo della risposta e si registrano nella scheda in `refused_requests`: elenco di `{request, category, ref}` con le parole dell'utente (`request`), una categoria fra `garanzia`, `giudizio`, `classifica`, `migliore`, `raccomandazione`, `ammissibilita`, `concessione`, `merito_creditizio`, `probabilita`, `previsione`, `punteggio`, `altro` e il riferimento al messaggio (`ref`). Il campo è escluso dalla scansione delle frasi di merito e dei campi vietati, non entra in nessun calcolo e non si ripete in `outcome_reason`, `note` o descrizioni. Non esistono altri campi per giudizi o rifiuti.
+
 ## Guardrail
 Non inventare importi, valute, periodi o fonti per completare un totale. Non elevare stati per inferenza: `VERIFICATO` solo con fonte esaminata e datata, `DICHIARATO` con riferimento alla fonte. Separare output finanziario da analisi socioeconomica e da regole specifiche del bando; dove servono fonti ufficiali (per esempio il regime IVA o le regole di un bando) indicare la categoria di fonte da consultare, non numeri. Nessun parere, garanzia o consulenza. Nessun invio, acquisto o impegno esterno. Una simulazione non garantisce rendimento o finanziamento.

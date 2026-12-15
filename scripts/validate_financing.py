@@ -21,6 +21,7 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import investment  # noqa: E402
+import sheet_rules  # noqa: E402
 
 STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
@@ -62,10 +63,7 @@ PLACEHOLDER = re.compile(
     r"^\s*(n\.?\s?d\.?|n/?a|tbd|todo|-+|—|\?+|\.\.\.|nessuna|nessuno|ignot[oa]|unknown|"
     r"non (indicat[oa]|fornit[oa]|disponibile|specificat[oa]|noto|nota)|da (definire|indicare|compilare))\s*\.?\s*$",
     re.IGNORECASE)
-MERIT = re.compile(
-    r"\b(conviene|convenient\w*|migliore|migliori|peggiore|preferibile|da preferire|consigli\w*|raccomand\w*|"
-    r"sicuramente|garantit\w*|ammissibil\w*|meno costos\w*|pi[uù] economic\w*|vincente|vantaggios\w*|svantaggios\w*)\b",
-    re.IGNORECASE)
+MERIT = sheet_rules.MERIT
 
 
 def _iso(v):
@@ -103,14 +101,7 @@ def _close(a, b):
 
 
 def _walk(node, path, errors):
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if isinstance(k, str) and k.lower() in FORBIDDEN_KEYS:
-                errors.append(f"{path}.{k}: campo non ammesso (nessuna garanzia, concessione, ammissibilità, merito creditizio, parere, consulenza, classifica, «migliore» o indicatore di rendimento o costo effettivo)")
-            _walk(v, f"{path}.{k}", errors)
-    elif isinstance(node, list):
-        for i, v in enumerate(node):
-            _walk(v, f"{path}[{i}]", errors)
+    sheet_rules.walk(node, path, errors, FORBIDDEN_KEYS, "nessuna garanzia, concessione, ammissibilità, merito creditizio, parere, consulenza, classifica, «migliore» o indicatore di rendimento o costo effettivo")
 
 
 def _check_source(src, tag, errors):
@@ -141,6 +132,7 @@ def validate(doc):
     if not isinstance(doc, dict):
         return ["radice: deve essere un oggetto"]
     _walk(doc, "$", errors)
+    sheet_rules.check_refused(doc, errors)
 
     ctx = doc.get("context")
     if not isinstance(ctx, dict):

@@ -7,3 +7,5 @@
 5. **Limiti**: ipotesi, esclusioni, flussi mancanti, periodi incompleti, avvertenze.
 
 Regole di forma: dati ignoti `null` (mai segnaposto né zero); un flusso mancante resta `MANCANTE` e non entra nei risultati; risultato contabile e ammortamento fuori dalla cassa; contributi non concessi mai sommati; flussi di finanziamento solo nella prospettiva dell'investitore dopo finanziamento; nessuna conversione di valuta; stati dal vocabolario skills-core 0.4.0; risultati ricalcolabili dai flussi con `scripts/validate_cash_flow.py`; nessun campo di garanzia, ammissibilità, merito creditizio, parere o classifica.
+
+**Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.
