@@ -26,6 +26,8 @@ OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 BASES = {"nominale", "reale"}
 DECLARATIONS = ("taxes", "inflation", "working_capital", "residual")
+# campi del perimetro che richiedono una citazione in context.refs (mai dedotti)
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1}
 FORBIDDEN_KEYS = {
     "rendimento_garantito", "garantito", "guaranteed_return", "ammissibile", "eligible",
@@ -110,6 +112,9 @@ def validate(doc):
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
     as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
+    sheet_rules.check_period0(ctx, errors)
 
     outcome = doc.get("outcome")
     if outcome not in OUTCOMES:
@@ -169,6 +174,8 @@ def validate(doc):
                 errors.append("discount_rate.period: deve coincidere con context.period_unit (nessuna conversione automatica di tassi annuali in periodali)")
             if dr.get("basis") is not None and dr.get("basis") not in BASES:
                 errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
+            elif dr.get("basis") is not None and not sheet_rules.quoted(dr.get("basis_ref")):
+                errors.append("discount_rate.basis_ref: citazione letterale («…») di chi ha detto nominale o reale; senza, basis è null (non si deduce)")
             if rate_status in ("MANCANTE", "NON_APPLICABILE"):
                 errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
         elif rate_status not in ("MANCANTE", "CONFLITTO_FONTI"):

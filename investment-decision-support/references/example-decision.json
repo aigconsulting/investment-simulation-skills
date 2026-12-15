@@ -5,6 +5,11 @@
     "currency": "EUR",
     "perspective": "impresa, al lordo delle imposte",
     "baseline": "nessun intervento",
+    "refs": {
+      "currency": "messaggio dell'utente del 2026-03-01 (dato sintetico): «tutto in euro»",
+      "perspective": "messaggio dell'utente del 2026-03-01 (dato sintetico): «impresa, al lordo delle imposte»",
+      "baseline": "messaggio dell'utente del 2026-03-01 (dato sintetico): «nessun intervento»"
+    },
     "as_of": "2026-03-01"
   },
   "analysis_type": "scheda_supporto_decisione",

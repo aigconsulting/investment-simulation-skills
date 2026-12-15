@@ -37,15 +37,23 @@ Flussi, tasso e variazioni scritti dall'utente nella conversazione sono `DICHIAR
 Scheda come in [sensitivity-template.md](references/sensitivity-template.md), con esempio sintetico in [example-sensitivity.json](references/example-sensitivity.json) (esito `PARZIALE`, perché i dati sono tutti `IPOTESI`). Contratto comune: [calculation-contract.md](../references/calculation-contract.md). Percorsi dalla radice del repository: motore `scripts/investment.py` (nella radice, non dentro la cartella della skill; da questa cartella è `../scripts/investment.py`, funzione `sensitivity_npv`), validatore `scripts/validate_sensitivity.py`, test `tests/`.
 
 Chiavi essenziali della scheda JSON:
-- `context`: `scenario_id`, `currency`, `period_unit`, `horizon_periods`, `perspective`, `baseline`, `as_of` (data ISO) e `declarations` con `taxes`, `inflation`, `working_capital`, `residual` (testo oppure `null` se ignoto).
+- `context`: `scenario_id`, `currency`, `period_unit`, `horizon_periods`, `perspective`, `baseline`, `as_of` (data ISO) e `declarations` con `taxes`, `inflation`, `working_capital`, `residual` (testo oppure `null` se ignoto). Inoltre `refs` (citazioni letterali dei campi valorizzati, sezione Perimetro e riferimenti), `period0_label` e `period0_text` (periodo 0 dichiarato, opzionali).
 - `analysis_type` (sempre `deterministica`), `outcome`, `outcome_reason`, `limits` (elenco non vuoto).
-- `discount_rate`: `value` (frazione per periodo), `period`, `basis` (`nominale`/`reale`/`null`), `status`, `source`; se dichiarato in altro periodo anche `declared_rate_percent` e `declared_period`.
+- `discount_rate`: `value` (frazione per periodo), `period`, `basis` (`nominale`/`reale`/`null`) con `basis_ref` (citazione), `status`, `source`; se dichiarato in altro periodo anche `declared_rate_percent` e `declared_period`.
 - `base_flows`: `values` (periodo 0 incluso), `status`, `source`.
 - `alternatives`: elenco di oggetti con `name` (univoco), `driver`, `change`, `rationale`, `mode`, `values`, `status`, `source`.
 - `source`: `null` oppure `{kind, ref, date, examined, date_note}` (sezione Fonti); `conflict_sources` solo per `CONFLITTO_FONTI`.
 - `results` (`null` se bloccata): `base_npv` = `{value, status}` e `alternatives` = **dizionario per nome** dell'alternativa (stessi nomi di `alternatives[].name`), ciascuna voce `{npv, delta, status}`; `npv` e `delta` `null` con stato `MANCANTE` per le alternative non calcolate.
 
 Restituire input, formula, risultato, unità, periodo, fonte e limiti. Casi di prova: [test-cases.md](references/test-cases.md).
+
+## Perimetro e riferimenti (regola comune)
+Valuta, anno e periodo 0, unità del periodo dei flussi o delle rate, periodicità, orizzonte, perimetro, prospettiva, baseline, base nominale/reale, trattamento (incrementale, capex/opex) e dichiarazioni su imposte, inflazione, capitale circolante, residuo e contributi si registrano solo se detti dall'utente o letti in un documento, con la citazione letterale in `context.refs.<campo>` (per esempio `"currency": "messaggio del 2026-12-15: «tutto in euro»"`); altrimenti il campo è `null` (MANCANTE) e, se serve, si chiede. Una scelta dell'agente non è mai un dato: al più una domanda. Il validatore rifiuta un campo valorizzato senza citazione e i segnaposti come «valuta non indicata» in campi di valuta o unità (una valuta ignota è `null`). Un campo `null` può conservare in `refs` la frase con cui l'utente dice di non saperlo.
+- **Valuta**: quella scritta dall'utente o dal documento («euro», «€», «USD»); un simbolo usato dall'agente nella risposta non è una dichiarazione.
+- **Periodo e periodicità**: «a 5 anni», «per 3 anni» danno la durata, non la periodicità dei flussi o delle rate; «15.000 pezzi l'anno» è l'unità di un valore, non il periodo della scheda.
+- **Periodo 0 e anni di calendario**: l'indice 0 è il periodo 0 dichiarato dall'utente (`context.period0_label`, AAAA o AAAA-MM, con citazione); se l'utente dà anni o mesi di calendario senza dire quale sia il periodo 0, si chiede. Date senza anno e periodi relativi («gennaio», «tra tre mesi», «a fine vita», «ieri») si riportano come scritti in `period0_text`, `period_text` o `date_note`, mai convertiti in date o indici.
+- **Base nominale/reale** (dove c'è un tasso): `basis` solo con `basis_ref` (citazione).
+- **Prospettiva e dichiarazioni**: solo testo dell'utente o del documento; le proprietà del metodo (totali nominali, contributo non sottratto, ammortamento escluso) vanno in `limits`, non in `declarations`.
 
 ## Fonti (regola comune)
 Ogni `source` ha la forma `{kind, ref, date, examined, date_note}`: `kind` `documento` o `messaggio_utente`; `ref` riferimento testuale; `date` AAAA, AAAA-MM o AAAA-MM-GG oppure `null`; `examined` true solo per un documento incollato o allegato e aperto dalla skill; `date_note` obbligatorio per un documento senza data (la data come l'ha scritta l'utente, per esempio «ricevuta ieri», oppure il motivo, «data non indicata»), mai una data calcolata da una data relativa.

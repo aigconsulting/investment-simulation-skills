@@ -37,6 +37,7 @@ def complete():
     d = sample()
     d["context"]["horizon_periods"] = 2
     d["context"]["declarations"]["residual"] = "nessun valore residuo"
+    d["context"]["refs"]["residual"] = "messaggio dell'utente del 2026-03-01: «nessun valore residuo»"
     d["flows"] = [f for f in d["flows"] if f["id"] in ("F1", "F2", "F3", "F5", "F6")]
     for f in d["flows"]:
         f["status"] = "DICHIARATO"

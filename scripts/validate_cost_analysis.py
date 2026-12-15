@@ -37,6 +37,7 @@ RANGE_STATUSES = {"IPOTESI", "DICHIARATO", "DA_CONFERMARE"}
 RECURRENCES = {"ogni_periodo"}
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "inflation", "sunk_costs", "residual")
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1,
         "NON_VERIFICABILE": 0}
 # stati ammessi per una voce con importo noto
@@ -149,6 +150,9 @@ def validate(doc):
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
     as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
+    sheet_rules.check_period0(ctx, errors)
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     if doc.get("analysis_type") != "scheda_costi":
@@ -203,9 +207,12 @@ def validate(doc):
             errors.append(f"{tag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
         amount = it.get("amount")
         cur = it.get("currency")
-        if cur is not None and (not _text(cur) or _placeholder(cur)):
-            errors.append(f"{tag}.currency: testo oppure null se non fornita (non un segnaposto)")
+        if cur is not None and (not _text(cur) or _placeholder(cur) or sheet_rules.unit_placeholder(cur)):
+            errors.append(f"{tag}.currency: valuta come scritta dall'utente o dal documento, oppure null (mai un segnaposto come «valuta non indicata»)")
             cur = None
+        if kind is not None and not sheet_rules.quoted(it.get("kind_ref")):
+            errors.append(f"{tag}.kind_ref: capex/opex solo se detto dall'utente o dal documento, con citazione («…»); altrimenti kind null e una domanda")
+        sheet_rules.check_period_text(it, tag, errors)
         per = it.get("period")
         if per is not None and (isinstance(per, bool) or not isinstance(per, int) or per < 0):
             errors.append(f"{tag}.period: intero >= 0 (indice del periodo, 0 = oggi) oppure null")

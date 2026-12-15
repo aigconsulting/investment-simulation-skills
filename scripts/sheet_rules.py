@@ -170,3 +170,83 @@ def check_conflict(st, conf, has_value, tag, errors, as_of=None):
     if conf is not None:
         errors.append(f"{tag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
     return False
+
+
+# ---------------------------------------------------------------------------
+# Perimetro: niente dati dedotti
+
+UNIT_PLACEHOLDER = re.compile(
+    r"(\bnon\s+(?:\w+\s+)?(?:indicat|not|dichiarat|specificat|fornit|definit|disponibil|chiar|precisat)\w*|\bignot\w*|"
+    r"\bsconosciut\w*|\bincert\w*|\bda\s+(?:definire|indicare|confermare|chiarire)|\bn\.?\s?d\b|\btbd\b|\bunknown\b|"
+    r"\bn/a\b|\?)", re.IGNORECASE)
+QUOTE = re.compile(r"«[^»]{2,}»|\"[^\"]{2,}\"|“[^”]{2,}”")
+PERIOD_LABEL = re.compile(r"^\d{4}(-\d{2})?$")
+
+
+def unit_placeholder(v):
+    """Vero per una valuta o unità che è in realtà un segnaposto («valuta non indicata», «EUR?», …)."""
+    return isinstance(v, str) and bool(UNIT_PLACEHOLDER.search(v))
+
+
+def check_unit(v, tag, errors):
+    """Valuta o unità: testo reale oppure null. Mai un segnaposto: se ignota è null (MANCANTE)."""
+    if v is None:
+        return
+    if not text(v) or placeholder(v) or unit_placeholder(v):
+        errors.append(f"{tag}: valuta o unità come scritta dall'utente o dal documento, oppure null se ignota (mai un segnaposto come «valuta non indicata»)")
+
+
+def quoted(v):
+    """Riferimento con citazione letterale («…») del messaggio o del documento."""
+    return text(v) and not placeholder(v) and bool(QUOTE.search(v))
+
+
+def check_refs(ctx, fields, errors, extra_rules=None):
+    """context.refs: per ogni campo del perimetro non null, citazione letterale di chi lo ha detto.
+
+    fields: nomi dei campi di context e delle dichiarazioni (declarations.<k> si scrive <k>). Un campo null può
+    avere comunque un riferimento (per esempio «non so se l'IVA si recupera»). Ritorna i campi non null senza
+    riferimento valido.
+    """
+    refs = ctx.get("refs")
+    if refs is None:
+        refs = {}
+    elif not isinstance(refs, dict):
+        errors.append("context.refs: oggetto {campo: citazione} richiesto")
+        refs = {}
+    decl = ctx.get("declarations") if isinstance(ctx.get("declarations"), dict) else {}
+    allowed = set(fields)
+    for k in refs:
+        if k not in allowed:
+            errors.append(f"context.refs.{k}: campo non previsto; ammessi: {sorted(allowed)}")
+        elif refs[k] is not None and not quoted(refs[k]):
+            errors.append(f"context.refs.{k}: riferimento con citazione letterale («…») del messaggio o del documento, oppure null")
+    missing = []
+    for f in fields:
+        val = ctx.get(f) if f in ctx else decl.get(f)
+        if val is None:
+            continue
+        if not quoted(refs.get(f)):
+            errors.append(f"context.{f if f in ctx else 'declarations.' + f}: valorizzato senza riferimento: context.refs.{f} con citazione letterale («…») di chi lo ha detto (mai dedotto né scelto dall'agente; altrimenti null)")
+            missing.append(f)
+    if extra_rules:
+        for f, rule, msg in extra_rules:
+            if ctx.get(f) is not None and quoted(refs.get(f)) and not rule(refs[f]):
+                errors.append(f"context.refs.{f}: {msg}")
+    return missing
+
+
+def check_period0(ctx, errors):
+    """period0_label (AAAA o AAAA-MM) e period0_text (come scritto) del periodo 0; mai convertiti."""
+    lab = ctx.get("period0_label")
+    if lab is not None and not (isinstance(lab, str) and PERIOD_LABEL.match(lab) and iso(lab)):
+        errors.append("context.period0_label: AAAA o AAAA-MM del periodo 0 dichiarato dall'utente, oppure null (mai dedotto: si chiede)")
+    txt = ctx.get("period0_text")
+    if txt is not None and (not text(txt) or placeholder(txt)):
+        errors.append("context.period0_text: periodo 0 come scritto dall'utente («gennaio», «oggi»), oppure null")
+
+
+def check_period_text(obj, tag, errors):
+    v = obj.get("period_text")
+    if v is not None and (not text(v) or placeholder(v)):
+        errors.append(f"{tag}.period_text: data o periodo come scritti dall'utente («gennaio», «tra tre mesi», «a fine vita»), mai convertiti, oppure null")

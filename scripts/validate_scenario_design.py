@@ -37,6 +37,7 @@ KINDS = {"volume", "prezzo", "costo", "beneficio", "investimento", "contributo",
 MONETARY = {"prezzo", "costo", "beneficio", "investimento", "contributo"}
 BASELINE_FORBIDDEN = {"investimento", "contributo"}
 DECLARATIONS = ("taxes", "inflation", "contributions")
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "period0_label") + DECLARATIONS
 FORBIDDEN_KEYS = {
     "rendimento_garantito", "garantito", "guaranteed_return", "guarantee", "garanzia", "garanzie",
     "ammissibile", "ammissibilita", "eligible", "eligibility", "merito_creditizio", "creditworthiness",
@@ -211,6 +212,9 @@ def validate(doc):
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
     as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
+    sheet_rules.check_period0(ctx, errors)
     cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     if doc.get("analysis_type") != "scheda_scenari":
@@ -294,11 +298,12 @@ def validate(doc):
         if kind in BASELINE_FORBIDDEN and kind_of.get(sid) == "baseline":
             errors.append(f"{tag}: la baseline è lo scenario senza intervento: nessun {kind} nella baseline")
         u = a.get("unit")
-        if u is not None and (not _text(u) or _placeholder(u)):
-            errors.append(f"{tag}.unit: testo oppure null (non un segnaposto)")
+        if u is not None and (not _text(u) or _placeholder(u) or sheet_rules.unit_placeholder(u)):
+            errors.append(f"{tag}.unit: testo oppure null (non un segnaposto come «valuta non indicata»: un importo in valuta ignota ha unit null)")
             u = None
         elif isinstance(u, str) and PROB.search(u):
             errors.append(f"{tag}.unit: nessuna probabilità o previsione")
+        sheet_rules.check_period_text(a, tag, errors)
         per = a.get("period")
         if per is not None:
             if isinstance(per, bool) or not (isinstance(per, int) or _iso(per)):
@@ -318,8 +323,8 @@ def validate(doc):
                 errors.append(f"{tag}.value: numero finito oppure null")
             elif kind != "altro" and val < 0:
                 errors.append(f"{tag}.value: numero >= 0 (segno e direzione sono nel tipo di ipotesi)")
-            if not _text(u):
-                errors.append(f"{tag}.unit: unità richiesta con un valore")
+            if not _text(u) and not (kind in MONETARY and cur is None):
+                errors.append(f"{tag}.unit: unità richiesta con un valore (un importo in valuta ignota ha unit null e resta un'ipotesi aperta)")
             if st == "PROPOSTA":
                 errors.append(f"{tag}: un valore non può essere PROPOSTA dall'agente: i parametri li dichiara l'utente (PROPOSTA solo con value null)")
             if _num(val) and val == 0 and st not in SOLID:

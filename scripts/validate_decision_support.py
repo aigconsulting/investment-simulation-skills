@@ -34,6 +34,7 @@ CRITERION_STATUSES = USER_CRITERIA | {"DA_CONFERMARE", "PROPOSTA"}
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 ALT_KINDS = {"baseline", "alternativa"}
 DIRECTIONS = {"minimo", "massimo"}
+REF_FIELDS = ("currency", "perspective", "baseline")
 FORBIDDEN_KEYS = {
     "rendimento_garantito", "garantito", "guaranteed_return", "guarantee", "garanzia", "garanzie",
     "ammissibile", "ammissibilita", "eligible", "eligibility", "merito_creditizio", "creditworthiness",
@@ -163,6 +164,8 @@ def validate(doc):
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
     as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
 
     if doc.get("analysis_type") != "scheda_supporto_decisione":
         errors.append("analysis_type: deve essere 'scheda_supporto_decisione'")
@@ -225,7 +228,7 @@ def validate(doc):
                 thv = th.get("value")
                 if thv is not None and not _num(thv):
                     errors.append(f"{tag}.threshold.value: numero oppure null")
-                if _num(thv) and (not _text(th.get("unit")) or _placeholder(th.get("unit"))):
+                if _num(thv) and (not _text(th.get("unit")) or _placeholder(th.get("unit")) or sheet_rules.unit_placeholder(th.get("unit"))):
                     errors.append(f"{tag}.threshold.unit: unità richiesta con un valore")
                 if th.get("direction") is not None and th.get("direction") not in DIRECTIONS:
                     errors.append(f"{tag}.threshold.direction: uno tra {sorted(DIRECTIONS)} oppure null")
@@ -277,8 +280,8 @@ def validate(doc):
             errors.append(f"{tag}.value: numero finito oppure null")
         if _num(val) and (not _text(e.get("unit")) or _placeholder(e.get("unit"))):
             errors.append(f"{tag}.unit: unità richiesta con un valore")
-        if e.get("unit") is not None and (not _text(e.get("unit")) or _placeholder(e.get("unit"))):
-            errors.append(f"{tag}.unit: testo oppure null (non un segnaposto)")
+        if e.get("unit") is not None and (not _text(e.get("unit")) or _placeholder(e.get("unit")) or sheet_rules.unit_placeholder(e.get("unit"))):
+            errors.append(f"{tag}.unit: testo oppure null (non un segnaposto come «valuta non indicata»)")
         content = val is not None or e.get("text") is not None
         if st in WITH_VALUE and not content:
             errors.append(f"{tag}: stato {st} richiede un valore o un testo; un dato ignoto è MANCANTE con value e text null")

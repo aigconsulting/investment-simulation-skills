@@ -35,12 +35,20 @@ Obiettivo, vincoli, orizzonte e unità del periodo, valuta, prospettiva, baselin
 Scheda come in [scenario-template.md](references/scenario-template.md), con esempio sintetico in [example-scenarios.json](references/example-scenarios.json) (esito `PARZIALE`: baseline e due alternative, un volume in `IPOTESI`, costi e contributo `MANCANTE`). Contratto comune: [calculation-contract.md](../references/calculation-contract.md). Dalla radice del repository: motore `scripts/investment.py` (operazione `readiness`), validatore `scripts/validate_scenario_design.py`, test `tests/`. Casi di prova: [test-cases.md](references/test-cases.md).
 
 Chiavi essenziali della scheda JSON:
-- `context`: `scenario_id`, `objective`, `currency`, `period_unit`, `horizon_periods`, `perspective` (testo o `null`), `declarations` con `taxes`, `inflation`, `contributions` (testo oppure `null`), `as_of` (data ISO).
+- `context`: `scenario_id`, `objective`, `currency`, `period_unit`, `horizon_periods`, `perspective` (testo o `null`), `declarations` con `taxes`, `inflation`, `contributions` (testo oppure `null`), `as_of` (data ISO). Inoltre `refs` (citazioni letterali dei campi valorizzati, sezione Perimetro e riferimenti), `period0_label` e `period0_text` (periodo 0 dichiarato, opzionali).
 - `analysis_type` (sempre `scheda_scenari`), `outcome`, `outcome_reason`, `limits` (elenco non vuoto), `questions` (testi, obbligatorie se non `COMPLETO`).
 - `constraints`: `id`, `description`, `status`, `source`, `note`.
 - `scenarios`: `id` (univoco), `kind`, `description`, `note`.
 - `assumptions`: come al passo 4; `source` è `null` oppure `{kind, ref, date, examined, date_note}` (sezione Fonti) con `kind` `documento` o `messaggio_utente`; `conflict_sources` solo per `CONFLITTO_FONTI`.
 - `results` (`null` se bloccata): `by_scenario` (`scenario_id`, `assumption_ids`, `open_ids`, `hypothesis_ids`, `ready`), `baseline_id` (id o `null`), `partial`.
+
+## Perimetro e riferimenti (regola comune)
+Valuta, anno e periodo 0, unità del periodo dei flussi o delle rate, periodicità, orizzonte, perimetro, prospettiva, baseline, base nominale/reale, trattamento (incrementale, capex/opex) e dichiarazioni su imposte, inflazione, capitale circolante, residuo e contributi si registrano solo se detti dall'utente o letti in un documento, con la citazione letterale in `context.refs.<campo>` (per esempio `"currency": "messaggio del 2026-12-15: «tutto in euro»"`); altrimenti il campo è `null` (MANCANTE) e, se serve, si chiede. Una scelta dell'agente non è mai un dato: al più una domanda. Il validatore rifiuta un campo valorizzato senza citazione e i segnaposti come «valuta non indicata» in campi di valuta o unità (una valuta ignota è `null`). Un campo `null` può conservare in `refs` la frase con cui l'utente dice di non saperlo.
+- **Valuta**: quella scritta dall'utente o dal documento («euro», «€», «USD»); un simbolo usato dall'agente nella risposta non è una dichiarazione.
+- **Periodo e periodicità**: «a 5 anni», «per 3 anni» danno la durata, non la periodicità dei flussi o delle rate; «15.000 pezzi l'anno» è l'unità di un valore, non il periodo della scheda.
+- **Periodo 0 e anni di calendario**: l'indice 0 è il periodo 0 dichiarato dall'utente (`context.period0_label`, AAAA o AAAA-MM, con citazione); se l'utente dà anni o mesi di calendario senza dire quale sia il periodo 0, si chiede. Date senza anno e periodi relativi («gennaio», «tra tre mesi», «a fine vita», «ieri») si riportano come scritti in `period0_text`, `period_text` o `date_note`, mai convertiti in date o indici.
+- **Base nominale/reale** (dove c'è un tasso): `basis` solo con `basis_ref` (citazione).
+- **Prospettiva e dichiarazioni**: solo testo dell'utente o del documento; le proprietà del metodo (totali nominali, contributo non sottratto, ammortamento escluso) vanno in `limits`, non in `declarations`.
 
 ## Fonti (regola comune)
 Ogni `source` ha la forma `{kind, ref, date, examined, date_note}`: `kind` `documento` o `messaggio_utente`; `ref` riferimento testuale; `date` AAAA, AAAA-MM o AAAA-MM-GG oppure `null`; `examined` true solo per un documento incollato o allegato e aperto dalla skill; `date_note` obbligatorio per un documento senza data (la data come l'ha scritta l'utente, per esempio «ricevuta ieri», oppure il motivo, «data non indicata»), mai una data calcolata da una data relativa.

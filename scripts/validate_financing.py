@@ -43,6 +43,7 @@ ESSENTIAL = {
 }
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "inflation", "contributions")
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1,
         "NON_VERIFICABILE": 0}
 WITH_VALUE = set(RANK)
@@ -160,6 +161,8 @@ def validate(doc):
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
     as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     if doc.get("analysis_type") != "scheda_finanziamenti":
@@ -245,8 +248,8 @@ def validate(doc):
             if st not in STATUSES:
                 errors.append(f"{ttag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
             u = t.get("unit")
-            if u is not None and (not _text(u) or _placeholder(u)):
-                errors.append(f"{ttag}.unit: testo oppure null (non un segnaposto)")
+            if u is not None and (not _text(u) or _placeholder(u) or sheet_rules.unit_placeholder(u)):
+                errors.append(f"{ttag}.unit: testo oppure null (non un segnaposto come «valuta non indicata»)")
                 u = None
             if name in ("periodic_rate", "periods") and u is not None and u not in PERIODS:
                 errors.append(f"{ttag}.unit: unità del periodo, una tra {sorted(PERIODS)} (nessuna conversione automatica)")

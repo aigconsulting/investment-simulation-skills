@@ -154,5 +154,84 @@ class SheetRules(unittest.TestCase):
         self.assertIsNone(sheet_rules.date_start("gennaio"))
 
 
+    # --- tema 2: niente dati dedotti
+    def test_currency_placeholder_rejected(self):
+        for skill in SKILLS:
+            for bad in ("valuta non indicata", "EUR?", "ignota", "valuta da confermare"):
+                validate, doc = load(skill)
+                doc["context"]["currency"] = bad
+                self.assertTrue(any("context.currency" in e and "segnaposto" in e for e in validate(doc)), (skill, bad))
+
+    def test_perimeter_needs_quoted_reference(self):
+        for skill in SKILLS:
+            validate, doc = load(skill)
+            del doc["context"]["refs"]["currency"]
+            self.assertTrue(any("context.refs.currency" in e for e in validate(doc)), skill)
+            validate, doc = load(skill)
+            doc["context"]["refs"]["currency"] = "dedotta dal simbolo"  # nessuna citazione
+            self.assertTrue(any("citazione letterale" in e for e in validate(doc)), skill)
+            validate, doc = load(skill)
+            doc["context"]["refs"]["valuta"] = "«euro»"
+            self.assertTrue(any("campo non previsto" in e for e in validate(doc)), skill)
+            # un campo null può conservare la frase dell'utente che dice di non saperlo
+            validate, doc = load(skill)
+            doc["context"]["currency"] = None
+            doc["context"]["refs"]["currency"] = "messaggio dell'utente: «non so la valuta del fornitore»"
+            self.assertFalse(any("refs" in e or "context.currency" in e for e in validate(doc)), skill)
+
+    def test_unit_placeholder_in_objects(self):
+        cases = {
+            "investment-cost-analyzer": lambda d: d["items"][0].__setitem__("currency", "valuta non indicata"),
+            "cash-flow-simulator": lambda d: d["flows"][0].__setitem__("currency", "valuta non indicata"),
+            "financing-scenario-comparator": lambda d: d["scenarios"][0]["terms"]["principal"].__setitem__("unit", "valuta non indicata"),
+            "investment-decision-support": lambda d: next(e for e in d["evidence"] if e.get("value") is not None).__setitem__("unit", "valuta non indicata"),
+            "investment-scenario-designer": lambda d: d["assumptions"][0].__setitem__("unit", "unità non dichiarata"),
+        }
+        for skill, change in cases.items():
+            validate, doc = load(skill)
+            change(doc)
+            self.assertTrue(any("segnaposto" in e for e in validate(doc)), skill)
+
+    def test_basis_needs_reference(self):
+        for skill in ("investment-return-analyzer", "sensitivity-analyzer"):
+            validate, doc = load(skill)
+            doc["discount_rate"]["basis_ref"] = None
+            self.assertTrue(any("basis_ref" in e for e in validate(doc)), skill)
+
+    def test_cost_kind_needs_reference(self):
+        validate, doc = load("investment-cost-analyzer")
+        doc["items"][0]["kind_ref"] = None
+        self.assertTrue(any("kind_ref" in e for e in validate(doc)))
+
+    def test_cash_flow_perspective_must_speak_of_financing(self):
+        validate, doc = load("cash-flow-simulator")
+        doc["context"]["refs"]["perspective"] = "messaggio dell'utente: «dal punto di vista dell'impresa»"
+        self.assertTrue(any("punto di vista dell'impresa" in e for e in validate(doc)))
+        doc["context"]["perspective"] = None
+        self.assertFalse(any("perspective" in e for e in validate(doc)))
+
+    def test_period0_label(self):
+        for skill in ("investment-return-analyzer", "sensitivity-analyzer", "investment-cost-analyzer", "cash-flow-simulator",
+                      "investment-scenario-designer"):
+            validate, doc = load(skill)
+            doc["context"]["period0_label"] = "gennaio"
+            self.assertTrue(any("period0_label" in e for e in validate(doc)), skill)
+            validate, doc = load(skill)
+            doc["context"]["period0_label"] = "2027"
+            self.assertTrue(any("refs.period0_label" in e for e in validate(doc)), skill)
+            doc["context"]["refs"]["period0_label"] = "messaggio dell'utente: «il periodo 0 è il 2027»"
+            doc["context"]["period0_text"] = "nel 2027"
+            self.assertEqual(validate(doc), [], skill)
+
+    def test_period_text_kept_as_written(self):
+        for skill, get in (("investment-cost-analyzer", lambda d: d["items"][0]), ("cash-flow-simulator", lambda d: d["flows"][0]),
+                           ("investment-scenario-designer", lambda d: d["assumptions"][0])):
+            validate, doc = load(skill)
+            get(doc)["period_text"] = "a gennaio"
+            self.assertEqual(validate(doc), [], skill)
+            get(doc)["period_text"] = "n.d."
+            self.assertTrue(any("period_text" in e for e in validate(doc)), skill)
+
+
 if __name__ == "__main__":
     unittest.main()

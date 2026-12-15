@@ -12,6 +12,17 @@
       "working_capital": "escluso",
       "residual": "nessun valore residuo"
     },
+    "refs": {
+      "currency": "messaggio dell'utente del 2026-03-01 (dato sintetico): «tutto in euro»",
+      "period_unit": "messaggio dell'utente del 2026-03-01 (dato sintetico): «periodi annuali»",
+      "horizon_periods": "messaggio dell'utente del 2026-03-01 (dato sintetico): «orizzonte 3 anni»",
+      "perspective": "messaggio dell'utente del 2026-03-01 (dato sintetico): «impresa, al lordo delle imposte»",
+      "baseline": "messaggio dell'utente del 2026-03-01 (dato sintetico): «nessun investimento»",
+      "taxes": "messaggio dell'utente del 2026-03-01 (dato sintetico): «escluse»",
+      "inflation": "messaggio dell'utente del 2026-03-01 (dato sintetico): «flussi nominali, esclusa»",
+      "working_capital": "messaggio dell'utente del 2026-03-01 (dato sintetico): «escluso»",
+      "residual": "messaggio dell'utente del 2026-03-01 (dato sintetico): «nessun valore residuo»"
+    },
     "as_of": "2026-03-01"
   },
   "analysis_type": "deterministica",
@@ -21,6 +32,7 @@
     "value": 0.08,
     "period": "anno",
     "basis": "nominale",
+    "basis_ref": "messaggio dell'utente del 2026-03-01 (dato sintetico): «tasso nominale»",
     "status": "IPOTESI",
     "source": null
   },

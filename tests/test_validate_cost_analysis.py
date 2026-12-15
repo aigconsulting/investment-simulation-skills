@@ -28,6 +28,7 @@ def complete():
     item(d, "C1")["status"] = "VERIFICATO"
     item(d, "C1")["source"] = copy.deepcopy(DOC_SRC)
     d["context"]["declarations"]["residual"] = "nessun valore residuo"
+    d["context"]["refs"]["residual"] = "messaggio dell'utente del 2026-03-01: «nessun valore residuo»"
     d["outcome"] = "COMPLETO"
     d["outcome_reason"] = None
     d["results"] = {"capex_total": {"value": 55000, "status": "DICHIARATO"}, "opex_total": {"value": 2000, "status": "DICHIARATO"},

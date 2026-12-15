@@ -38,6 +38,9 @@ RANGE_STATUSES = {"IPOTESI", "DICHIARATO", "DA_CONFERMARE"}
 RECURRENCES = {"ogni_periodo"}
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "working_capital", "residual", "contributions")
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
+# la prospettiva sceglie fra progetto non finanziato e investitore dopo il finanziamento: la citazione deve parlarne
+FINANCING_WORDS = re.compile(r"finanz|prestit|mutu|debit|leasing|\brate\b|erogazion|fondi propri|mezzi propri", re.IGNORECASE)
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1,
         "NON_VERIFICABILE": 0}
 WITH_AMOUNT = set(RANK)
@@ -167,6 +170,9 @@ def validate(doc):
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
     as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors, [("perspective", FINANCING_WORDS.search, "la prospettiva (progetto_non_finanziato o investitore_dopo_finanziamento) richiede una citazione che parli del finanziamento; «punto di vista dell'impresa» non sceglie fra le due: null e una domanda")])
+    sheet_rules.check_period0(ctx, errors)
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     ob = ctx.get("opening_balance")
@@ -247,9 +253,10 @@ def validate(doc):
             errors.append(f"{tag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
         amount = it.get("amount")
         cur = it.get("currency")
-        if cur is not None and (not _text(cur) or _placeholder(cur)):
-            errors.append(f"{tag}.currency: testo oppure null se non fornita (non un segnaposto)")
+        if cur is not None and (not _text(cur) or _placeholder(cur) or sheet_rules.unit_placeholder(cur)):
+            errors.append(f"{tag}.currency: valuta come scritta dall'utente o dal documento, oppure null (mai un segnaposto come «valuta non indicata»)")
             cur = None
+        sheet_rules.check_period_text(it, tag, errors)
         per = it.get("period")
         if per is not None and (isinstance(per, bool) or not isinstance(per, int) or per < 0):
             errors.append(f"{tag}.period: intero >= 0 (indice del periodo, 0 = oggi) oppure null")
