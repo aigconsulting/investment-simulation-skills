@@ -4,6 +4,7 @@ import pathlib
 import unittest
 
 from scripts.validate_cost_analysis import validate
+from tests.complete_fixtures import complete_cost
 
 EXAMPLE = pathlib.Path(__file__).resolve().parents[1] / "investment-cost-analyzer" / "references" / "example-cost.json"
 DOC_SRC = {"kind": "documento", "ref": "Preventivo fornitore del 2026-02-10", "date": "2026-02-10", "examined": True}
@@ -19,22 +20,8 @@ def item(doc, iid):
 
 
 def complete():
-    """Scheda COMPLETO: perimetro pieno, nessuna voce mancante, importi dichiarati o verificati."""
-    d = sample()
-    d["items"] = [i for i in d["items"] if i["id"] in ("C1", "C2", "C3")]
-    for i in d["items"]:
-        i["status"] = "DICHIARATO"
-        i["source"] = copy.deepcopy(MSG_SRC)
-    item(d, "C1")["status"] = "VERIFICATO"
-    item(d, "C1")["source"] = copy.deepcopy(DOC_SRC)
-    d["context"]["declarations"]["residual"] = "nessun valore residuo"
-    d["context"]["refs"]["residual"] = "messaggio dell'utente del 2026-03-01: «nessun valore residuo»"
-    d["outcome"] = "COMPLETO"
-    d["outcome_reason"] = None
-    d["results"] = {"capex_total": {"value": 55000, "status": "DICHIARATO"}, "opex_total": {"value": 2000, "status": "DICHIARATO"},
-                    "total": {"value": 57000, "status": "DICHIARATO"}, "summed_ids": ["C1", "C2", "C3"],
-                    "missing_ids": [], "not_summed_ids": [], "partial": False}
-    return d
+    """Scheda COMPLETO: perimetro pieno, nessuna voce mancante, importi da documento esaminato (tests/complete_fixtures)."""
+    return complete_cost()[1]
 
 
 class ValidateCost(unittest.TestCase):
@@ -230,13 +217,19 @@ class ValidateCost(unittest.TestCase):
         self.bad(a, "COMPLETO incompatibile con totale parziale")
         a = complete(); item(a, "C2")["status"] = "DA_CONFERMARE"
         a["results"]["total"]["status"] = a["results"]["capex_total"]["status"] = "DA_CONFERMARE"
-        self.bad(a, "COMPLETO incompatibile con voci MANCANTE, DA_CONFERMARE")
+        self.bad(a, "COMPLETO incompatibile con voce C2 DA_CONFERMARE")
         a = complete()
         for i in a["items"]:
             i["status"] = "IPOTESI"; i["source"] = None
         for k in ("capex_total", "opex_total", "total"):
             a["results"][k]["status"] = "IPOTESI"
-        self.bad(a, "tutte IPOTESI")
+        self.bad(a, "voce C1 IPOTESI")
+        a = complete(); item(a, "C2")["status"] = "DICHIARATO"; item(a, "C2")["source"] = copy.deepcopy(MSG_SRC)
+        for k in ("capex_total", "total"):
+            a["results"][k]["status"] = "DICHIARATO"
+        self.bad(a, "voce C2 DICHIARATO (per COMPLETO serve VERIFICATO)")
+        a = complete(); a["context"]["items_complete"] = None; a["context"]["refs"]["items_complete"] = None
+        self.bad(a, "items_complete")
 
     def test_complete_incompatible_with_unknown_scope(self):
         for path in ("currency", "period_unit", "horizon_periods", "perspective", "baseline"):
@@ -259,13 +252,19 @@ class ValidateCost(unittest.TestCase):
         for i in a["items"]:
             i.update(amount=None, status="MANCANTE")
         a["results"] = None; a["outcome"] = "BLOCCATO_DA_FONTI"
-        self.bad(a, "BLOCCATO_DA_FONTI richiede")
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
+        # un documento citato e non esaminato non è un conflitto: resta BLOCCATO_DA_DATI
         item(a, "C1")["source"] = dict(DOC_SRC, examined=False)
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
+        a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
 
     def test_blocked_has_null_results(self):
         a = sample(); a["outcome"] = "BLOCCATO_DA_DATI"
-        self.bad(a, "risultati sono null")
+        self.bad(a, "l'esito è PARZIALE")
+        for i in a["items"]:
+            i.update(amount=None, status="MANCANTE", source=None, approximate=None)
+        self.bad(a, "results null")
         a["results"] = None
         self.assertEqual(validate(a), [])
 

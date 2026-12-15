@@ -22,11 +22,12 @@ STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 BASES = {"nominale", "reale"}
 DECLARATIONS = ("taxes", "inflation", "working_capital", "residual")
 # campi del perimetro che richiedono una citazione in context.refs (mai dedotti)
+# perimetro essenziale per COMPLETO
+ESSENTIAL_SCOPE = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
 REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1}
 FORBIDDEN_KEYS = {
@@ -116,12 +117,6 @@ def validate(doc):
     refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
     sheet_rules.check_period0(ctx, errors)
 
-    outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: uno tra {sorted(OUTCOMES)}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
-
     # flussi
     flows = doc.get("flows")
     values = None
@@ -137,8 +132,8 @@ def validate(doc):
         if (isinstance(values, list) and values and any(x is None for x in values)
                 and all(x is None or _num(x) for x in values)):
             # flussi parzialmente noti: ammessi solo come scheda bloccata, senza calcoli
-            if flows_status != "MANCANTE" or outcome != "BLOCCATO_DA_DATI" or doc.get("results") not in (None, {}):
-                errors.append("flows.values: valori null interni ammessi solo con stato MANCANTE, esito BLOCCATO_DA_DATI e results null (un flusso ignoto non è zero)")
+            if flows_status != "MANCANTE" or doc.get("results") not in (None, {}):
+                errors.append("flows.values: valori null interni ammessi solo con stato MANCANTE e results null (un flusso ignoto non è zero; esito BLOCCATO_DA_DATI)")
             elif horizon is not None and len(values) != horizon + 1:
                 errors.append(f"flows.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(values)}")
             values = None
@@ -197,11 +192,10 @@ def validate(doc):
     if values is None:
         if results not in (None, {}):
             errors.append("results: senza flussi completi, periodo e orizzonte dichiarati non si calcola nulla (results null)")
-        if outcome not in (None, "BLOCCATO_DA_DATI") and outcome in OUTCOMES:
-            errors.append("outcome: senza flussi l'esito è BLOCCATO_DA_DATI")
+        # nessun risultato: BLOCCATO_DA_FONTI solo se i flussi sono in conflitto e periodo e orizzonte sono dichiarati
+        resolvable = flows_status == "CONFLITTO_FONTI" and not partial and unit is not None and horizon is not None
+        sheet_rules.check_outcome(doc, False, resolvable, [], errors)
         return errors
-    if outcome == "BLOCCATO_DA_DATI":
-        errors.append("outcome: con flussi presenti BLOCCATO_DA_DATI non è coerente")
     if not isinstance(results, dict):
         errors.append("results: oggetto richiesto")
         return errors
@@ -274,13 +268,17 @@ def validate(doc):
     if not isinstance(doc.get("limits"), list) or not doc.get("limits") or not all(_text(x) for x in doc["limits"]):
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        if rate is None:
-            errors.append("outcome COMPLETO incompatibile con tasso di sconto mancante")
-        elif dr.get("basis") is None:
-            errors.append("outcome COMPLETO incompatibile con tasso nominale/reale non indicato")
-        if any(decl.get(k) is None for k in DECLARATIONS) or ctx.get("perspective") is None or unit is None or horizon is None:
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (periodo, orizzonte, prospettiva, imposte, inflazione, capitale circolante, residuo)")
+    # esito (regola comune, sheet_rules): flussi prodotti; lacune per COMPLETO
+    gaps = []
+    sheet_rules.fact_gap(flows_status, "flussi", gaps)
+    if rate is None:
+        gaps.append(f"tasso di sconto non applicabile ({rate_status})")
+    else:
+        sheet_rules.choice_gap(rate_status, "tasso di sconto", gaps)
+        if dr.get("basis") is None:
+            gaps.append("tasso nominale/reale non indicato")
+    sheet_rules.scope_gaps(ctx, ESSENTIAL_SCOPE, gaps)
+    sheet_rules.check_outcome(doc, True, False, gaps, errors)
     return errors
 
 

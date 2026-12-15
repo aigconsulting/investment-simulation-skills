@@ -3,6 +3,8 @@ import json
 import pathlib
 import unittest
 
+from tests.complete_fixtures import complete_sensitivity, doc_source, msg
+
 from scripts.validate_sensitivity import validate
 from scripts import investment
 
@@ -59,7 +61,18 @@ class ValidateSensitivity(unittest.TestCase):
         a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
         a["outcome"] = "BLOCCATO_DA_FONTI"
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
+
+    def test_conflicting_base_flows_block_by_sources(self):
+        a = sample()
+        a["base_flows"] = {"values": None, "status": "CONFLITTO_FONTI", "source": None,
+                           "conflict_sources": [doc_source("piano A"), doc_source("piano B", "2026-02-20")]}
+        for alt in a["alternatives"]:
+            alt.update(values=None, status="MANCANTE", rule=None)
+        a["results"] = None; a["outcome"] = "BLOCCATO_DA_FONTI"
         self.assertEqual(validate(a), [])
+        a["discount_rate"] = {"value": None, "period": None, "basis": None, "status": "MANCANTE", "source": None}
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
 
     def test_null_requires_mancante(self):
         a = sample(); a["base_flows"] = {"values": None, "status": "IPOTESI", "source": None}
@@ -135,14 +148,14 @@ class ValidateSensitivity(unittest.TestCase):
         self.bad(a, "non presente in alternatives")
 
     def test_complete_needs_full_perimeter_and_alternatives(self):
-        a = sample(); a["outcome"] = "COMPLETO"
-        a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = {"kind": "messaggio_utente", "ref": "messaggio utente 2026-03-01", "date": None, "examined": False}
-        a["results"]["base_npv"]["status"] = "IPOTESI"
+        _, a = complete_sensitivity()
         self.assertEqual(validate(a), [])
         a["context"]["declarations"]["taxes"] = None
         self.bad(a, "perimetro incompleto")
-        a = sample(); a["outcome"] = "COMPLETO"; a["alternatives"] = []; a["results"]["alternatives"] = {}
-        self.bad(a, "assenza di alternative")
+        _, a = complete_sensitivity(); a["alternatives"] = []; a["results"]["alternatives"] = {}
+        self.bad(a, "nessuna alternativa")
+        _, a = complete_sensitivity(); a["outcome"] = "PARZIALE"; a["outcome_reason"] = "prova"
+        self.bad(a, "l'esito è COMPLETO")
 
     def test_nulls_allowed_for_unknown_perimeter(self):
         a = sample(); a["context"]["perspective"] = None; a["context"]["baseline"] = None
@@ -157,18 +170,15 @@ class ValidateSensitivity(unittest.TestCase):
         a = sample(); a.pop("outcome_reason")
         self.bad(a, "outcome_reason")
 
-    def test_complete_not_allowed_when_everything_is_hypothesis(self):
+    def test_complete_not_allowed_with_hypotheses_or_declared_facts(self):
         a = sample(); a["outcome"] = "COMPLETO"
-        self.bad(a, "tutti IPOTESI")
+        self.bad(a, "flussi base IPOTESI")
         a["outcome"] = "PARZIALE"
         self.assertEqual(validate(a), [])
-        # basta un dato non IPOTESI (tasso dichiarato con riferimento) per ammettere COMPLETO
-        a["outcome"] = "COMPLETO"
-        a["discount_rate"]["status"] = "DICHIARATO"
-        a["discount_rate"]["source"] = {"kind": "messaggio_utente", "ref": "messaggio utente 2026-03-01", "date": None, "examined": False}
-        for r in [a["results"]["base_npv"]] + list(a["results"]["alternatives"].values()):
-            r["status"] = "IPOTESI"
-        self.assertEqual(validate(a), [])
+        # flussi base scritti in chat: dato di fatto non verificato, PARZIALE
+        _, a = complete_sensitivity()
+        a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = msg()
+        self.bad(a, "flussi base DICHIARATO (per COMPLETO serve VERIFICATO)")
 
     def test_partial_alternative_flows_allowed_only_if_missing_and_not_computed(self):
         a = sample()

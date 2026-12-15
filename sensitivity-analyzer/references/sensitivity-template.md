@@ -1,7 +1,7 @@
 # Modello di scheda: analisi di sensibilità
 
 1. **Contesto**: scenario, valuta, unità del periodo, orizzonte (numero di periodi), prospettiva, dichiarazioni su imposte, inflazione, capitale circolante e residuo, data analisi, baseline.
-2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
+2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo (regola comune: sezione Esiti dello SKILL; `COMPLETO` solo con dati di fatto essenziali `VERIFICATO` e nessuna lacuna).
 3. **Tasso di sconto**: valore (frazione per periodo), periodo, nominale/reale, stato, fonte.
 4. **Flussi base**: valori dal periodo 0, stato, fonte (riferimento, data, esaminata sì/no).
 5. **Alternative**: nome, driver, variazione (con i periodi interessati), motivazione dell'utente (`null` se non la dà), modalità (`singola_variabile` o `congiunto`), regola del motore (`scale_flows` o `component_flows` con i fattori; `null` per flussi forniti dall'utente), flussi (stesso numero di periodi della base; `null` con stato `MANCANTE` se ignoti), stato, fonte.

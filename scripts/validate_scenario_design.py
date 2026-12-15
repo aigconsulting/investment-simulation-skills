@@ -25,8 +25,6 @@ STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
-BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 WITH_VALUE = {"VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA"}
 SOLID = {"VERIFICATO", "DICHIARATO", "DECISIONE_APPROVATA"}
 UNRESOLVED = {"MANCANTE", "DA_CONFERMARE", "CONFLITTO_FONTI", "NON_VERIFICABILE"}
@@ -37,6 +35,8 @@ KINDS = {"volume", "prezzo", "costo", "beneficio", "investimento", "contributo",
 MONETARY = {"prezzo", "costo", "beneficio", "investimento", "contributo"}
 BASELINE_FORBIDDEN = {"investimento", "contributo"}
 DECLARATIONS = ("taxes", "inflation", "contributions")
+FACT_KINDS = {"investimento", "costo", "prezzo", "contributo"}
+ESSENTIAL_SCOPE = ("currency", "period_unit", "horizon_periods", "perspective") + DECLARATIONS
 REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "period0_label") + DECLARATIONS
 FORBIDDEN_KEYS = {
     "rendimento_garantito", "garantito", "guaranteed_return", "guarantee", "garanzia", "garanzie",
@@ -54,7 +54,6 @@ PROB = re.compile(
     r"\b(probabil\w*|previsione|previsioni|prevedibil\w*|forecast\w*|verosimil\w*|pi[uù] probabil\w*|ottimistic\w*|pessimistic\w*|"
     r"caso (migliore|peggiore)|valore atteso)\b", re.IGNORECASE)
 VOC = ", ".join(sorted(STATUSES))
-OUT = ", ".join(sorted(OUTCOMES))
 PLACEHOLDER = re.compile(
     r"^\s*(n\.?\s?d\.?|n/?a|tbd|todo|-+|—|\?+|\.\.\.|nessuna|nessuno|ignot[oa]|unknown|"
     r"non (indicat[oa]|fornit[oa]|disponibile|specificat[oa]|noto|nota)|da (definire|indicare|compilare))\s*\.?\s*$",
@@ -221,16 +220,10 @@ def validate(doc):
         errors.append("analysis_type: deve essere 'scheda_scenari'")
 
     outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
-    elif outcome != "COMPLETO" and _placeholder(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo reale richiesto, non un segnaposto")
-    elif isinstance(doc.get("outcome_reason"), str) and (MERIT.search(doc["outcome_reason"]) or PROB.search(doc["outcome_reason"])):
+    if isinstance(doc.get("outcome_reason"), str) and (MERIT.search(doc["outcome_reason"]) or PROB.search(doc["outcome_reason"])):
         errors.append("outcome_reason: nessuna conclusione di merito, probabilità o garanzia (le avvertenze vanno in limits)")
 
-    state = {"unexamined": False, "flagged": False}
+    state = {"unexamined": False}
 
     def track(src):
         if isinstance(src, dict) and src.get("kind") == "documento" and src.get("examined") is False:
@@ -251,8 +244,7 @@ def validate(doc):
             errors.append(f"{tag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
             continue
         src, ok = _source_of(c, tag, errors, track, as_of)
-        if _status_rules(c, tag, errors, src, ok, st, True, as_of):
-            state["flagged"] = True
+        _status_rules(c, tag, errors, src, ok, st, True, as_of)
         if st in UNRESOLVED or st == "PROPOSTA":
             constraints_open = True
 
@@ -279,7 +271,8 @@ def validate(doc):
     aids = _unique_ids(assumptions, "assumptions", errors)
     by_scn = {sid: {"ids": [], "open": [], "hyp": []} for sid in sids}
     n_usable = 0
-    essential_not_solid = False
+    status_gaps = []           # ipotesi essenziali non solide (dati di fatto non VERIFICATO, scelte senza riferimento)
+    resolvable_conflict = False
     any_open = False
     for i, a in enumerate(assumptions):
         if not isinstance(a, dict):
@@ -339,16 +332,22 @@ def validate(doc):
         src, ok = _source_of(a, tag, errors, track, as_of)
         if val is not None and not ok:
             errors.append(f"{tag}: ogni valore ha una fonte (messaggio dell'utente o documento): nessun valore inventato")
-        if _status_rules(a, tag, errors, src, ok, st, val is not None, as_of):
-            state["flagged"] = True
+        _status_rules(a, tag, errors, src, ok, st, val is not None, as_of)
         mismatch = kind in MONETARY and val is not None and (cur is None or u != cur)
         is_open = st in UNRESOLVED or st == "PROPOSTA" or mismatch
         if is_open:
             any_open = True
         if val is not None and st in WITH_VALUE and not mismatch:
             n_usable += 1
-        if a.get("essential") is True and st not in SOLID and st != "NON_APPLICABILE":
-            essential_not_solid = True
+        if st == "CONFLITTO_FONTI" and not (kind in MONETARY and (cur is None or u != cur)):
+            resolvable_conflict = True
+        if a.get("essential") is True and val is not None and not mismatch:
+            # importi (investimento, costo, prezzo, contributo) sono dati di fatto; volumi, benefici, tempi e altri
+            # parametri sono scelte dell'utente per lo scenario
+            if kind in FACT_KINDS:
+                sheet_rules.fact_gap(st, f"ipotesi {a.get('id')}", status_gaps)
+            else:
+                sheet_rules.choice_gap(st, f"ipotesi {a.get('id')}", status_gaps)
         if sid in by_scn and _text(a.get("id")):
             rec = by_scn[sid]
             rec["ids"].append(a["id"])
@@ -364,7 +363,7 @@ def validate(doc):
             errors.append(f"questions[{i}]: testo richiesto (non un segnaposto)")
         elif MERIT.search(q) or PROB.search(q):
             errors.append(f"questions[{i}]: nessuna conclusione di merito, probabilità o garanzia")
-    if outcome in OUTCOMES and outcome != "COMPLETO" and not questions:
+    if outcome in sheet_rules.OUTCOMES and outcome != "COMPLETO" and not questions:
         errors.append("questions: con un esito non COMPLETO serve almeno una domanda per l'utente")
     if len(questions) > 3:
         errors.append("questions: al massimo 3 domande, solo sui dati aperti")
@@ -382,21 +381,11 @@ def validate(doc):
     limits = doc.get("limits")
     limits_ok = isinstance(limits, list) and bool(limits) and all(_text(x) for x in limits)
 
-    if not computable:
+    if not computable or n_usable == 0:
         if results not in (None, {}):
-            errors.append("results: senza scenari e ipotesi non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome != "BLOCCATO_DA_DATI":
-            errors.append("outcome: senza scenari e ipotesi l'esito è BLOCCATO_DA_DATI (scenari e parametri li dà l'utente)")
-    elif n_usable == 0:
-        if results not in (None, {}):
-            errors.append("results: senza alcuna ipotesi con valore, fonte e valuta coerente non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome not in BLOCKED:
-            errors.append("outcome: senza ipotesi con valore l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
-        if outcome == "BLOCCATO_DA_FONTI" and not (state["flagged"] or state["unexamined"]):
-            errors.append("outcome BLOCCATO_DA_FONTI richiede un'ipotesi CONFLITTO_FONTI o NON_VERIFICABILE oppure un documento citato e non esaminato; altrimenti BLOCCATO_DA_DATI")
-    elif outcome in BLOCKED:
-        errors.append("outcome: ci sono ipotesi con valore, fonte e valuta coerente: l'esito è PARZIALE o COMPLETO, non bloccato")
-    if not computable or n_usable == 0 or outcome in BLOCKED or outcome not in OUTCOMES:
+            errors.append("results: senza scenari e ipotesi con valore, fonte e valuta coerente non si calcola nulla (results null)")
+        # BLOCCATO_DA_FONTI solo se, con scenari e ipotesi dati, un'ipotesi in CONFLITTO_FONTI risolta sarebbe usabile
+        sheet_rules.check_outcome(doc, False, computable and resolvable_conflict, [], errors)
         return errors
 
     if not isinstance(results, dict):
@@ -411,18 +400,19 @@ def validate(doc):
     if not limits_ok:
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        if baseline_id is None or len(sids) < 2:
-            errors.append("outcome COMPLETO richiede una baseline e almeno un'alternativa")
-        if any_open or constraints_open or any(not e["ready"] for e in by_list):
-            errors.append("outcome COMPLETO incompatibile con ipotesi o vincoli MANCANTE, DA_CONFERMARE, CONFLITTO_FONTI, NON_VERIFICABILE o solo proposti, importi in valuta diversa o scenari senza ipotesi")
-        if essential_not_solid:
-            errors.append("outcome COMPLETO richiede ipotesi essenziali solo VERIFICATO, DICHIARATO o DECISIONE_APPROVATA (non IPOTESI)")
-        if state["unexamined"]:
-            errors.append("outcome COMPLETO incompatibile con documenti citati e non esaminati")
-        if (ctx.get("objective") is None or cur is None or unit is None or horizon is None or ctx.get("perspective") is None
-                or any(decl.get(k) is None for k in DECLARATIONS)):
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (obiettivo, valuta, periodo, orizzonte, prospettiva, imposte, inflazione, contributi)")
+    # esito (regola comune, sheet_rules): stato di preparazione calcolato; lacune per COMPLETO
+    out_gaps = []
+    if baseline_id is None or len(sids) < 2:
+        out_gaps.append("serve una baseline e almeno un'alternativa")
+    if any_open or constraints_open or any(not e["ready"] for e in by_list):
+        out_gaps.append("ipotesi o vincoli aperti (MANCANTE, DA_CONFERMARE, CONFLITTO_FONTI, NON_VERIFICABILE, proposti), importi in valuta diversa o scenari senza ipotesi")
+    out_gaps.extend(status_gaps)
+    if state["unexamined"]:
+        out_gaps.append("documenti citati e non esaminati")
+    if ctx.get("objective") is None:
+        out_gaps.append("obiettivo non indicato")
+    sheet_rules.scope_gaps(ctx, ESSENTIAL_SCOPE, out_gaps)
+    sheet_rules.check_outcome(doc, True, False, out_gaps, errors)
     return errors
 
 

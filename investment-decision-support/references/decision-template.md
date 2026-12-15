@@ -1,7 +1,7 @@
 # Modello di scheda: supporto alla decisione
 
 1. **Contesto**: scheda, domanda di decisione (riformulata in modo neutro), valuta (`null` se non detta), prospettiva, baseline, data.
-2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
+2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo (regola comune: sezione Esiti dello SKILL; `COMPLETO` solo con dati di fatto essenziali `VERIFICATO` e nessuna lacuna).
 3. **Criteri** (dichiarati dall'utente): identificativo, etichetta, descrizione senza cifre, stato (`DICHIARATO` o `DECISIONE_APPROVATA` con riferimento; `PROPOSTA` o `DA_CONFERMARE` se suggerito dall'agente), peso e soglia solo se dichiarati (altrimenti `null`).
 4. **Alternative** (nell'ordine dell'utente): identificativo, tipo (`baseline` o `alternativa`), descrizione, riferimento allo scenario definito a monte.
 5. **Evidenze**: per coppia alternativa-criterio valore (`null` se ignoto), unità, testo qualitativo, stato, fonte (tipo `documento` o `messaggio_utente`, riferimento, data, esaminata sì/no), note.

@@ -324,3 +324,78 @@ def check_discount_rate(doc, unit, as_of, errors):
     if rate_status in ("CONFLITTO_FONTI",) or (rate is not None and (unit is None or dr.get("period") != unit)):
         rate = None
     return dr, rate, rate_status
+
+
+# ---------------------------------------------------------------------------
+# Esiti (regola comune a tutte le skill)
+#
+# BLOCCATO_DA_DATI   nessun risultato producibile per dati mancanti;
+# BLOCCATO_DA_FONTI  nessun risultato, ma se i dati essenziali in CONFLITTO_FONTI fossero risolti si produrrebbe
+#                    almeno un risultato (non si sceglie fra le fonti);
+# PARZIALE           almeno un risultato, ma restano dati mancanti, da confermare, non esaminati, IPOTESI o lacune;
+# COMPLETO           almeno un risultato, dati di fatto essenziali VERIFICATO (o NON_APPLICABILE), scelte dell'utente
+#                    con riferimento, perimetro completo e nessuna lacuna.
+# Precedenza: un dato mancante che da solo impedisce ogni risultato prevale sul conflitto (BLOCCATO_DA_DATI).
+
+OUTCOMES = ("COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI")
+BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
+# dati di fatto (importi, flussi, condizioni, evidenze): per COMPLETO servono documenti esaminati
+FACT_OK = {"VERIFICATO", "NON_APPLICABILE"}
+# scelte dell'utente (tasso di sconto, variazioni, criteri, decisione, parametri di scenario): bastano con riferimento
+CHOICE_OK = {"VERIFICATO", "DICHIARATO", "DECISIONE_APPROVATA", "NON_APPLICABILE"}
+
+
+def fact_gap(status, label, gaps):
+    """Aggiunge una lacuna se un dato di fatto essenziale non è VERIFICATO (o NON_APPLICABILE)."""
+    if status not in FACT_OK:
+        gaps.append(f"{label} {status or 'senza stato'} (per COMPLETO serve VERIFICATO)")
+
+
+def choice_gap(status, label, gaps):
+    """Aggiunge una lacuna se una scelta dell'utente non è dichiarata con riferimento, verificata o approvata."""
+    if status not in CHOICE_OK:
+        gaps.append(f"{label} {status or 'senza stato'}")
+
+
+def scope_gaps(ctx, fields, gaps):
+    """Lacune del perimetro: campi di context (o di context.declarations) null o senza riferimento."""
+    decl = ctx.get("declarations") if isinstance(ctx.get("declarations"), dict) else {}
+    refs = ctx.get("refs") if isinstance(ctx.get("refs"), dict) else {}
+    empty = [f for f in fields if (ctx.get(f) if f in ctx else decl.get(f)) is None]
+    if empty:
+        gaps.append("perimetro incompleto (" + ", ".join(empty) + ")")
+    unref = [f for f in fields if f not in empty and not quoted(refs.get(f))]
+    if unref:
+        gaps.append("perimetro senza riferimento (" + ", ".join(unref) + ")")
+
+
+def expected_outcome(produced, produced_if_resolved, gaps):
+    if not produced:
+        return "BLOCCATO_DA_FONTI" if produced_if_resolved else "BLOCCATO_DA_DATI"
+    return "PARZIALE" if gaps else "COMPLETO"
+
+
+def check_outcome(doc, produced, produced_if_resolved, gaps, errors):
+    """Confronta l'esito della scheda con quello che discende dai dati; ritorna l'esito atteso."""
+    outcome = doc.get("outcome")
+    reason = doc.get("outcome_reason")
+    expected = expected_outcome(produced, produced_if_resolved, gaps)
+    if outcome not in OUTCOMES:
+        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {', '.join(OUTCOMES)} (atteso {expected})")
+        return expected
+    if outcome != "COMPLETO" and (not text(reason) or placeholder(reason)):
+        errors.append("outcome_reason: motivo reale richiesto per un esito non COMPLETO")
+    if outcome == expected:
+        return expected
+    if outcome == "COMPLETO" and produced:
+        for g in gaps:
+            errors.append(f"outcome COMPLETO incompatibile con {g}: l'esito è PARZIALE")
+    elif expected == "BLOCCATO_DA_DATI":
+        errors.append(f"outcome: nessun risultato producibile per dati mancanti: l'esito è BLOCCATO_DA_DATI, non {outcome}")
+    elif expected == "BLOCCATO_DA_FONTI":
+        errors.append(f"outcome: nessun risultato si produce senza scegliere fra fonti in CONFLITTO_FONTI: l'esito è BLOCCATO_DA_FONTI, non {outcome}")
+    elif expected == "PARZIALE":
+        errors.append(f"outcome: almeno un risultato prodotto, ma con lacune ({'; '.join(gaps)}): l'esito è PARZIALE, non {outcome}")
+    else:
+        errors.append(f"outcome: risultati prodotti, dati essenziali VERIFICATO e nessuna lacuna: l'esito è COMPLETO, non {outcome}")
+    return expected

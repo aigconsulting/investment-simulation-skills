@@ -1,7 +1,7 @@
 # Modello di scheda: scenari di investimento
 
 1. **Contesto**: scheda, obiettivo, valuta (`null` se non detta), unità del periodo, orizzonte, prospettiva, dichiarazioni su imposte, inflazione e contributi, data.
-2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
+2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo (regola comune: sezione Esiti dello SKILL; `COMPLETO` solo con dati di fatto essenziali `VERIFICATO` e nessuna lacuna).
 3. **Vincoli** (dichiarati dall'utente): identificativo, descrizione senza cifre, stato, fonte.
 4. **Scenari** (nell'ordine dell'utente): identificativo, tipo (`baseline` = senza intervento, `alternativa`), descrizione. La baseline non contiene investimento né contributo.
 5. **Registro delle ipotesi**: per ogni scenario le ipotesi con tipo (`volume`, `prezzo`, `costo`, `beneficio`, `investimento`, `contributo`, `tempo`, `altro`), nome, valore (`null` se ignoto), unità, periodo (indice, `AAAA` o `AAAA-MM`, mai testo libero), se essenziale, stato, fonte (tipo `documento` o `messaggio_utente`, riferimento, data, esaminata sì/no), note.

@@ -5,6 +5,7 @@ import unittest
 
 from scripts.validate_return_analysis import validate
 from scripts import investment
+from tests.complete_fixtures import complete_return, doc_source, msg
 
 EXAMPLE = pathlib.Path(__file__).resolve().parents[1] / "investment-return-analyzer" / "references" / "example-return.json"
 
@@ -69,7 +70,7 @@ class ValidateReturn(unittest.TestCase):
         a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
         a["outcome"] = "PARZIALE"
-        self.bad(a, "valori null interni ammessi solo")
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
         a = sample(); a["flows"]["values"][1] = None
         self.bad(a, "valori null interni ammessi solo")
 
@@ -126,10 +127,26 @@ class ValidateReturn(unittest.TestCase):
             self.bad(a, "campo non ammesso")
 
     def test_complete_needs_rate_and_full_perimeter(self):
-        a = sample(); a["outcome"] = "COMPLETO"
+        _, a = complete_return()
         self.assertEqual(validate(a), [])
         a["context"]["declarations"]["taxes"] = None
         self.bad(a, "perimetro incompleto")
+        _, a = complete_return(); a["outcome"] = "PARZIALE"; a["outcome_reason"] = "prova"
+        self.bad(a, "l'esito è COMPLETO")
+        _, a = complete_return(); a["flows"]["status"] = "DICHIARATO"; a["flows"]["source"] = msg()
+        a["results"]["roi"]["status"] = "DICHIARATO"; a["results"]["payback"]["status"] = "DICHIARATO"
+        self.bad(a, "flussi DICHIARATO (per COMPLETO serve VERIFICATO)")
+
+    def test_conflicting_flows_block_by_sources(self):
+        a = sample()
+        a["flows"] = {"values": None, "status": "CONFLITTO_FONTI", "source": None,
+                      "conflict_sources": [doc_source("preventivo A"), doc_source("preventivo B", "2026-02-20")]}
+        a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
+        self.bad(a, "l'esito è BLOCCATO_DA_FONTI")
+        a["outcome"] = "BLOCCATO_DA_FONTI"
+        self.assertEqual(validate(a), [])
+        a["context"]["horizon_periods"] = None; a["context"]["refs"]["horizon_periods"] = None
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
 
     def test_nulls_allowed_for_unknown_perimeter(self):
         a = sample(); a["context"]["perspective"] = None; a["context"]["baseline"] = None

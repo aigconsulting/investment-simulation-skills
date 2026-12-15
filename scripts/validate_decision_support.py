@@ -24,8 +24,7 @@ STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
-BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
+BLOCKED = sheet_rules.BLOCKED
 WITH_VALUE = {"VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA"}
 SOLID = {"VERIFICATO", "DICHIARATO", "DECISIONE_APPROVATA"}
 UNRESOLVED = {"MANCANTE", "DA_CONFERMARE", "CONFLITTO_FONTI", "NON_VERIFICABILE"}
@@ -46,7 +45,6 @@ FORBIDDEN_KEYS = {
 PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 FIGURE = re.compile(r"\d[\d.,]*\s*(%|€|eur\w*|euro|anni|mesi|k\b|mila\b|milioni\b)", re.IGNORECASE)
 VOC = ", ".join(sorted(STATUSES))
-OUT = ", ".join(sorted(OUTCOMES))
 PLACEHOLDER = re.compile(
     r"^\s*(n\.?\s?d\.?|n/?a|tbd|todo|-+|—|\?+|\.\.\.|nessuna|nessuno|ignot[oa]|unknown|"
     r"non (indicat[oa]|fornit[oa]|disponibile|specificat[oa]|noto|nota)|da (definire|indicare|compilare))\s*\.?\s*$",
@@ -171,17 +169,10 @@ def validate(doc):
         errors.append("analysis_type: deve essere 'scheda_supporto_decisione'")
 
     outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
-    elif outcome != "COMPLETO" and _placeholder(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo reale richiesto, non un segnaposto")
-    elif isinstance(doc.get("outcome_reason"), str) and MERIT.search(doc["outcome_reason"]):
+    if isinstance(doc.get("outcome_reason"), str) and MERIT.search(doc["outcome_reason"]):
         errors.append("outcome_reason: nessuna conclusione di merito, classifica o garanzia (le avvertenze vanno in limits)")
 
     doc_unexamined = False
-    flagged = False
 
     def track_source(src):
         nonlocal doc_unexamined
@@ -292,10 +283,7 @@ def validate(doc):
         track_source(src if unex else None)
         if content and not src_ok and st in SOLID:
             errors.append(f"{tag}: un valore o testo solido richiede una fonte")
-        if sheet_rules.check_conflict(st, e.get("conflict_sources"), content, tag, errors, as_of) or st == "CONFLITTO_FONTI":
-            flagged = True
-        if st == "NON_VERIFICABILE":
-            flagged = True
+        sheet_rules.check_conflict(st, e.get("conflict_sources"), content, tag, errors, as_of)
 
     # lacune e domande
     gaps = _list(doc, "gaps", errors)
@@ -373,22 +361,14 @@ def validate(doc):
     limits = doc.get("limits")
     limits_ok = isinstance(limits, list) and bool(limits) and all(_text(x) for x in limits)
 
-    if not computable:
+    if not computable or n_covered == 0:
         if results not in (None, {}):
-            errors.append("results: senza almeno due alternative e un criterio dichiarato dall'utente non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome != "BLOCCATO_DA_DATI":
-            errors.append("outcome: senza almeno due alternative e un criterio dichiarato dall'utente l'esito è BLOCCATO_DA_DATI (criteri e alternative li dà l'utente)")
-    elif n_covered == 0:
-        if results not in (None, {}):
-            errors.append("results: senza alcuna evidenza solida per un criterio dichiarato non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome not in BLOCKED:
-            errors.append("outcome: senza evidenze solide per alcun criterio l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
-        if outcome == "BLOCCATO_DA_FONTI" and not (flagged or doc_unexamined):
-            errors.append("outcome BLOCCATO_DA_FONTI richiede un'evidenza CONFLITTO_FONTI o NON_VERIFICABILE oppure un documento citato e non esaminato; altrimenti BLOCCATO_DA_DATI")
-    else:
-        if outcome in BLOCKED:
-            errors.append("outcome: ci sono evidenze solide per almeno un criterio: l'esito è PARZIALE o COMPLETO, non bloccato")
-    if not computable or n_covered == 0 or outcome in BLOCKED or outcome not in OUTCOMES:
+            errors.append("results: senza almeno due alternative, un criterio dichiarato dall'utente e un'evidenza solida per un criterio non si calcola nulla (results null)")
+        # BLOCCATO_DA_FONTI solo se, con alternative e criteri dati, un'evidenza in CONFLITTO_FONTI risolta coprirebbe un criterio
+        resolvable = computable and any(
+            isinstance(e, dict) and e.get("status") == "CONFLITTO_FONTI" and e.get("criterion_id") in declared
+            and e.get("alternative_id") in alt_ids for e in evidence)
+        sheet_rules.check_outcome(doc, False, resolvable, [], errors)
         return errors
 
     if not isinstance(results, dict):
@@ -403,17 +383,21 @@ def validate(doc):
     if not limits_ok:
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        if partial:
-            errors.append("outcome COMPLETO incompatibile con copertura incompleta, evidenze MANCANTE o non risolte, criteri non dichiarati o unità diverse")
-        if gaps:
-            errors.append("outcome COMPLETO incompatibile con lacune aperte")
-        if doc_unexamined:
-            errors.append("outcome COMPLETO incompatibile con documenti citati e non esaminati")
-        if any(isinstance(e, dict) and e.get("status") in ("IPOTESI", "PROPOSTA") for e in evidence):
-            errors.append("outcome COMPLETO incompatibile con evidenze solo IPOTESI o PROPOSTA")
-        if ctx.get("decision_question") is None or ctx.get("perspective") is None or ctx.get("baseline") is None:
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (domanda di decisione, prospettiva, baseline)")
+    # esito (regola comune, sheet_rules): copertura calcolata; lacune per COMPLETO
+    out_gaps = []
+    if partial:
+        out_gaps.append("copertura incompleta, evidenze mancanti o non risolte, criteri non dichiarati o unità diverse")
+    if gaps:
+        out_gaps.append("lacune aperte")
+    for e in evidence:
+        if isinstance(e, dict) and e.get("status") not in UNRESOLVED:
+            sheet_rules.fact_gap(e.get("status"), f"evidenza {e.get('id')}", out_gaps)
+    if doc_unexamined:
+        out_gaps.append("documenti citati e non esaminati")
+    if ctx.get("decision_question") is None:
+        out_gaps.append("domanda di decisione non indicata")
+    sheet_rules.scope_gaps(ctx, ("perspective", "baseline"), out_gaps)
+    sheet_rules.check_outcome(doc, True, False, out_gaps, errors)
     return errors
 
 

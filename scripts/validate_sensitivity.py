@@ -23,13 +23,12 @@ STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
-BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 BASES = {"nominale", "reale"}
 MODES = {"singola_variabile", "congiunto"}
 DECLARATIONS = ("taxes", "inflation", "working_capital", "residual")
 # campi del perimetro che richiedono una citazione in context.refs (mai dedotti)
+ESSENTIAL_SCOPE = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
 REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1}
 FORBIDDEN_KEYS = {
@@ -42,7 +41,6 @@ FORBIDDEN_KEYS = {
 PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 TOL = 1e-9
 VOC = ", ".join(sorted(STATUSES))
-OUT = ", ".join(sorted(OUTCOMES))
 
 
 def _iso(v):
@@ -183,12 +181,6 @@ def validate(doc):
     if doc.get("analysis_type") != "deterministica":
         errors.append("analysis_type: deve essere 'deterministica' (nessuna analisi probabilistica in questa scheda)")
 
-    outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
-
     # flussi base
     base = doc.get("base_flows")
     base_vals = None
@@ -306,15 +298,14 @@ def validate(doc):
     can_compute = base_vals is not None and rate is not None
     if can_compute and horizon is None:
         errors.append("context.horizon_periods: orizzonte non dichiarato o ambiguo (per esempio «4 mesi» con 4 valori): DA_CONFERMARE, nessun calcolo")
-    if not can_compute:
-        if results not in (None, {}):
+    if not can_compute or horizon is None:
+        if results not in (None, {}) and not can_compute:
             errors.append("results: senza flussi base o senza tasso di sconto non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome not in BLOCKED:
-            errors.append("outcome: senza flussi base o tasso l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
-        return errors
-    if outcome in BLOCKED:
-        if results not in (None, {}):
-            errors.append("results: con esito bloccato i risultati sono null (nessun calcolo)")
+        # BLOCCATO_DA_FONTI solo se ciò che manca è in CONFLITTO_FONTI e il resto c'è
+        resolvable = (unit is not None and horizon is not None
+                      and (base_vals is not None or base_status == "CONFLITTO_FONTI")
+                      and (rate is not None or rate_status == "CONFLITTO_FONTI"))
+        sheet_rules.check_outcome(doc, False, resolvable, [], errors)
         return errors
     if not isinstance(results, dict):
         errors.append("results: oggetto richiesto")
@@ -374,18 +365,26 @@ def validate(doc):
     if not isinstance(doc.get("limits"), list) or not doc.get("limits") or not all(_text(x) for x in doc["limits"]):
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        statuses = [base_status, rate_status] + [a.get("status") for a in alts if isinstance(a, dict)]
-        if all(x == "IPOTESI" for x in statuses):
-            errors.append("outcome COMPLETO incompatibile con flussi e tasso tutti IPOTESI: usare PARZIALE")
-        if dr.get("basis") is None:
-            errors.append("outcome COMPLETO incompatibile con tasso nominale/reale non indicato")
-        if any(decl.get(k) is None for k in DECLARATIONS) or ctx.get("perspective") is None or unit is None or horizon is None:
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (periodo, orizzonte, prospettiva, imposte, inflazione, capitale circolante, residuo)")
-        if not alt_vals:
-            errors.append("outcome COMPLETO incompatibile con l'assenza di alternative calcolate")
-        if len(alt_vals) != len(names):
-            errors.append("outcome COMPLETO incompatibile con alternative a flussi ignoti")
+    # esito (regola comune, sheet_rules): VAN base prodotto; lacune per COMPLETO
+    gaps = []
+    sheet_rules.fact_gap(base_status, "flussi base", gaps)
+    for c in comps or []:
+        if isinstance(c, dict):
+            sheet_rules.fact_gap(c.get("status"), f"componente {c.get('name')!r}", gaps)
+    sheet_rules.choice_gap(rate_status, "tasso di sconto", gaps)
+    if dr.get("basis") is None:
+        gaps.append("tasso nominale/reale non indicato")
+    sheet_rules.scope_gaps(ctx, ESSENTIAL_SCOPE, gaps)
+    if not names:
+        gaps.append("nessuna alternativa")
+    for a in alts:
+        if not isinstance(a, dict):
+            continue
+        if a.get("name") not in alt_vals:
+            gaps.append(f"alternativa {a.get('name')!r} non calcolata (flussi ignoti)")
+        else:
+            sheet_rules.choice_gap(a.get("status"), f"alternativa {a.get('name')!r}", gaps)
+    sheet_rules.check_outcome(doc, True, False, gaps, errors)
     return errors
 
 

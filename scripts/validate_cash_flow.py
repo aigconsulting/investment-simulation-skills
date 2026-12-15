@@ -26,8 +26,6 @@ STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
-BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 PERSPECTIVES = {"progetto_non_finanziato", "investitore_dopo_finanziamento"}
 DIRECTIONS = {"entrata", "uscita"}
@@ -38,6 +36,7 @@ RANGE_STATUSES = {"IPOTESI", "DICHIARATO", "DA_CONFERMARE"}
 RECURRENCES = {"ogni_periodo"}
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "working_capital", "residual", "contributions")
+ESSENTIAL_SCOPE = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
 REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
 # la prospettiva sceglie fra progetto non finanziato e investitore dopo il finanziamento: la citazione deve parlarne
 FINANCING_WORDS = re.compile(r"finanz|prestit|mutu|debit|leasing|\brate\b|erogazion|fondi propri|mezzi propri", re.IGNORECASE)
@@ -56,7 +55,6 @@ FORBIDDEN_KEYS = {
 PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 TOL = 1e-9
 VOC = ", ".join(sorted(STATUSES))
-OUT = ", ".join(sorted(OUTCOMES))
 PLACEHOLDER = re.compile(
     r"^\s*(n\.?\s?d\.?|n/?a|tbd|todo|-+|—|\?+|\.\.\.|nessuna|nessuno|ignot[oa]|unknown|"
     r"non (indicat[oa]|fornit[oa]|disponibile|specificat[oa]|noto|nota)|da (definire|indicare|compilare))\s*\.?\s*$",
@@ -198,14 +196,7 @@ def validate(doc):
     if doc.get("analysis_type") != "scheda_flussi":
         errors.append("analysis_type: deve essere 'scheda_flussi'")
 
-    outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
-    elif outcome != "COMPLETO" and _placeholder(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo reale richiesto, non un segnaposto")
-    elif isinstance(doc.get("outcome_reason"), str) and MERIT.search(doc["outcome_reason"]):
+    if isinstance(doc.get("outcome_reason"), str) and MERIT.search(doc["outcome_reason"]):
         errors.append("outcome_reason: nessuna conclusione di merito o garanzia (le avvertenze vanno in limits)")
 
     flows = doc.get("flows")
@@ -217,8 +208,9 @@ def validate(doc):
     missing = []
     not_summed = []
     gaps = []
-    data_blockers = []
     missing_periods = set()
+    resolvable_conflict = False  # flusso in CONFLITTO_FONTI che, risolto, sarebbe sommabile
+    approximate = []
     global_gap = False
     doc_unexamined = ob_unexamined
     for i, it in enumerate(flows):
@@ -300,7 +292,12 @@ def validate(doc):
         doc_unexamined = doc_unexamined or unex
         _conflict(st, it.get("conflict_sources"), amount, tag, errors, as_of)
 
+        if approx is True:
+            approximate.append(iid)
         if amount is None:
+            if (st == "CONFLITTO_FONTI" and dire in DIRECTIONS and basis == "cassa" and cur is not None and cur == ctx_cur
+                    and per is not None and rec is None and not (cat == "finanziamento" and persp != "investitore_dopo_finanziamento")):
+                resolvable_conflict = True
             if rng is not None:
                 if st not in RANGE_STATUSES:
                     errors.append(f"{tag}: con amount_range lo stato è IPOTESI, DICHIARATO o DA_CONFERMARE")
@@ -337,8 +334,6 @@ def validate(doc):
                     missing_periods.add(per)
                 else:
                     global_gap = True
-                if derived is None:
-                    data_blockers.append(iid)
 
     results = doc.get("results")
     limits = doc.get("limits")
@@ -348,17 +343,8 @@ def validate(doc):
     if not series_ok:
         if results not in (None, {}):
             errors.append("results: senza flussi sommabili (importo, valuta, periodo, base di cassa) e senza orizzonte non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome not in BLOCKED:
-            errors.append("outcome: senza flussi sommabili o senza orizzonte l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
-    elif outcome in BLOCKED and results not in (None, {}):
-        errors.append("results: con esito bloccato i risultati sono null (nessun totale)")
-    if outcome == "BLOCCATO_DA_FONTI":
-        flagged = any(isinstance(it, dict) and it.get("status") in ("CONFLITTO_FONTI", "NON_VERIFICABILE") for it in flows) or doc_unexamined
-        if not flagged:
-            errors.append("outcome BLOCCATO_DA_FONTI richiede un flusso CONFLITTO_FONTI o NON_VERIFICABILE oppure un documento citato e non esaminato; altrimenti BLOCCATO_DA_DATI")
-        elif data_blockers or horizon is None or ctx_cur is None:
-            errors.append("outcome BLOCCATO_DA_FONTI: mancano dati che l'utente può dare in chat (valuta, orizzonte, periodo, base di cassa o direzione dei flussi); la precedenza è BLOCCATO_DA_DATI e il documento mancante va nel motivo")
-    if not series_ok or outcome in BLOCKED or outcome not in OUTCOMES:
+        # BLOCCATO_DA_FONTI solo se un flusso in CONFLITTO_FONTI, risolto, darebbe un netto (valuta e orizzonte noti)
+        sheet_rules.check_outcome(doc, False, resolvable_conflict and horizon is not None and ctx_cur is not None, [], errors)
         return errors
 
     if not isinstance(results, dict):
@@ -468,18 +454,20 @@ def validate(doc):
     if not limits_ok:
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        if partial:
-            errors.append("outcome COMPLETO incompatibile con risultato parziale (flussi mancanti o non sommati, periodi incompleti, saldo iniziale ignoto)")
-        if any(isinstance(it, dict) and it.get("status") in UNRESOLVED for it in flows):
-            errors.append("outcome COMPLETO incompatibile con flussi MANCANTE, DA_CONFERMARE, CONFLITTO_FONTI o NON_VERIFICABILE")
-        if doc_unexamined:
-            errors.append("outcome COMPLETO incompatibile con documenti citati e non esaminati")
-        if any(s not in SOLID for (_a, _p, s) in summed.values()) or (ob_ok and ob["status"] not in SOLID):
-            errors.append("outcome COMPLETO richiede flussi sommati e saldo iniziale VERIFICATO, DICHIARATO o DECISIONE_APPROVATA (non IPOTESI, PROPOSTA o DA_CONFERMARE)")
-        if (ctx_cur is None or unit is None or persp is None or ctx.get("baseline") is None
-                or any(decl.get(k) is None for k in DECLARATIONS)):
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (valuta, periodo, orizzonte, prospettiva, baseline, imposte, capitale circolante, residuo, contributi)")
+    # esito (regola comune, sheet_rules): almeno un netto; lacune per COMPLETO
+    out_gaps = []
+    if partial:
+        out_gaps.append("risultato parziale (flussi mancanti o non sommati, periodi incompleti o saldo iniziale ignoto)")
+    for iid in sorted(summed):
+        sheet_rules.fact_gap(summed[iid][2], f"flusso {iid}", out_gaps)
+    if ob_ok:
+        sheet_rules.fact_gap(ob["status"], "saldo iniziale", out_gaps)
+    if approximate:
+        out_gaps.append("importi indicativi («circa»): " + ", ".join(str(x) for x in approximate))
+    if doc_unexamined:
+        out_gaps.append("documenti citati e non esaminati")
+    sheet_rules.scope_gaps(ctx, ESSENTIAL_SCOPE, out_gaps)
+    sheet_rules.check_outcome(doc, True, False, out_gaps, errors)
     return errors
 
 

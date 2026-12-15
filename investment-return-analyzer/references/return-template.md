@@ -1,7 +1,7 @@
 # Modello di scheda: analisi dei ritorni
 
 1. **Contesto**: scenario, valuta, unità del periodo, orizzonte (numero di periodi), prospettiva, dichiarazioni su imposte, inflazione, capitale circolante e residuo, data analisi, baseline.
-2. **Esito**: `COMPLETO`, `PARZIALE` o `BLOCCATO_DA_DATI`, con motivo.
+2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo (regola comune: sezione Esiti dello SKILL; `COMPLETO` solo con dati di fatto essenziali `VERIFICATO` e nessuna lacuna).
 3. **Tasso di sconto**: valore (frazione per periodo), periodo, nominale/reale, stato, fonte.
 4. **Flussi**: valori dal periodo 0, stato, fonte (riferimento, data, esaminata sì/no).
 5. **Risultati**: VAN, ROI, payback (con avvertenza sui flussi negativi successivi), TIR (valore e stato del motore), ciascuno con stato non migliore dei dati di partenza; valore `null` quando non calcolabile.

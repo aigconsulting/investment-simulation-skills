@@ -26,8 +26,6 @@ STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
-BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 KINDS = {"capex", "opex"}
 CATEGORIES = {"acquisto", "installazione", "formazione", "manutenzione", "energia", "sostituzione", "dismissione", "altro"}
@@ -37,6 +35,7 @@ RANGE_STATUSES = {"IPOTESI", "DICHIARATO", "DA_CONFERMARE"}
 RECURRENCES = {"ogni_periodo"}
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "inflation", "sunk_costs", "residual")
+ESSENTIAL_SCOPE = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
 REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label", "items_complete") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1,
         "NON_VERIFICABILE": 0}
@@ -52,7 +51,6 @@ FORBIDDEN_KEYS = {
 PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 TOL = 1e-9
 VOC = ", ".join(sorted(STATUSES))
-OUT = ", ".join(sorted(OUTCOMES))
 PLACEHOLDER = re.compile(
     r"^\s*(n\.?\s?d\.?|n/?a|tbd|todo|-+|—|\?+|\.\.\.|nessuna|nessuno|ignot[oa]|unknown|"
     r"non (indicat[oa]|fornit[oa]|disponibile|specificat[oa]|noto|nota)|da (definire|indicare|compilare))\s*\.?\s*$",
@@ -160,14 +158,6 @@ def validate(doc):
     if doc.get("analysis_type") != "scheda_costi":
         errors.append("analysis_type: deve essere 'scheda_costi'")
 
-    outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
-    elif outcome != "COMPLETO" and _placeholder(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo reale richiesto, non un segnaposto")
-
     items = doc.get("items")
     if not isinstance(items, list):
         errors.append("items: elenco richiesto (anche vuoto)")
@@ -177,8 +167,9 @@ def validate(doc):
     missing = []
     not_summed = []
     gaps = []           # voci con importo non sommate per un dato mancante (non per scelta dichiarata sunk/IVA)
-    data_blockers = []  # dati che l'utente può fornire (valuta, tipo, trattamento, periodi di una ricorrente)
     doc_unexamined = False
+    resolvable_conflict = False  # voce in CONFLITTO_FONTI che, risolta, sarebbe sommabile
+    approximate = []
     for i, it in enumerate(items):
         tag = f"items[{i}]"
         if not isinstance(it, dict):
@@ -266,8 +257,13 @@ def validate(doc):
         doc_unexamined = doc_unexamined or unex
         sheet_rules.check_conflict(st, it.get("conflict_sources"), amount is not None, tag, errors, as_of)
 
+        if approx is True:
+            approximate.append(it.get("id"))
         # importo
         if amount is None:
+            if (st == "CONFLITTO_FONTI" and kind is not None and tr == "incrementale" and cur is not None
+                    and ctx_cur is not None and cur == ctx_cur and rec is None):
+                resolvable_conflict = True
             if it.get("amount_range") is not None:
                 if st not in RANGE_STATUSES:
                     errors.append(f"{tag}: con amount_range lo stato è IPOTESI, DICHIARATO o DA_CONFERMARE")
@@ -291,8 +287,6 @@ def validate(doc):
             not_summed.append(it.get("id"))
             if tr not in EXCLUDED_BY_TREATMENT:
                 gaps.append(it.get("id"))
-                if derived is None:
-                    data_blockers.append(it.get("id"))
 
     results = doc.get("results")
     limits = doc.get("limits")
@@ -301,18 +295,8 @@ def validate(doc):
     if not summed:
         if results not in (None, {}):
             errors.append("results: senza voci con importo, valuta, CAPEX/OPEX e trattamento incrementale noti non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome not in BLOCKED:
-            errors.append("outcome: senza voci sommabili l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
-    elif outcome in BLOCKED:
-        if results not in (None, {}):
-            errors.append("results: con esito bloccato i risultati sono null (nessun totale)")
-    if outcome == "BLOCCATO_DA_FONTI":
-        flagged = any(isinstance(it, dict) and it.get("status") in ("CONFLITTO_FONTI", "NON_VERIFICABILE") for it in items) or doc_unexamined
-        if not flagged:
-            errors.append("outcome BLOCCATO_DA_FONTI richiede una voce CONFLITTO_FONTI o NON_VERIFICABILE oppure un documento citato e non esaminato; altrimenti BLOCCATO_DA_DATI")
-        elif data_blockers:
-            errors.append(f"outcome BLOCCATO_DA_FONTI: ci sono voci con importo ma senza dati che l'utente può dare in chat ({sorted(x for x in data_blockers if x)}: valuta, capex/opex, trattamento, orizzonte di una spesa ricorrente); la precedenza è BLOCCATO_DA_DATI, il documento mancante va nel motivo")
-    if not summed or outcome in BLOCKED or outcome not in OUTCOMES:
+        # BLOCCATO_DA_FONTI solo se una voce in CONFLITTO_FONTI, risolta, darebbe un totale
+        sheet_rules.check_outcome(doc, False, resolvable_conflict, [], errors)
         return errors
 
     if not isinstance(results, dict):
@@ -366,20 +350,23 @@ def validate(doc):
     if not limits_ok:
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        if partial:
-            errors.append("outcome COMPLETO incompatibile con totale parziale (voci MANCANTE, DA_CONFERMARE o non sommate)")
-        if any(isinstance(it, dict) and it.get("status") in UNRESOLVED and it.get("status") != "NON_APPLICABILE" for it in items):
-            errors.append("outcome COMPLETO incompatibile con voci MANCANTE, DA_CONFERMARE, CONFLITTO_FONTI o NON_VERIFICABILE")
-        if doc_unexamined:
-            errors.append("outcome COMPLETO incompatibile con documenti citati e non esaminati")
-        if all(s == "IPOTESI" for (_k, _a, s) in summed.values()):
-            errors.append("outcome COMPLETO incompatibile con voci tutte IPOTESI: usare PARZIALE")
-        if (ctx_cur is None or unit is None or horizon is None or ctx.get("perspective") is None or ctx.get("baseline") is None
-                or any(decl.get(k) is None for k in DECLARATIONS)):
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (valuta, periodo, orizzonte, prospettiva, baseline, imposte, inflazione, costi sunk, residuo)")
-        if any(isinstance(it, dict) and it.get("period") is None and it.get("id") in summed for it in items):
-            errors.append("outcome COMPLETO incompatibile con voci sommate senza periodo")
+    # esito (regola comune, sheet_rules): almeno un totale; lacune per COMPLETO
+    out_gaps = []
+    if partial:
+        out_gaps.append("totale parziale (voci mancanti o non sommate: " + ", ".join(sorted(str(x) for x in missing + gaps)) + ")")
+    for it in items:
+        if isinstance(it, dict) and it.get("id") in summed:
+            sheet_rules.fact_gap(it.get("status"), f"voce {it.get('id')}", out_gaps)
+            if it.get("period") is None:
+                out_gaps.append(f"voce {it.get('id')} sommata senza periodo")
+    if approximate:
+        out_gaps.append("importi indicativi («circa»): " + ", ".join(str(x) for x in approximate))
+    if doc_unexamined:
+        out_gaps.append("documenti citati e non esaminati")
+    sheet_rules.scope_gaps(ctx, ESSENTIAL_SCOPE, out_gaps)
+    if ctx.get("items_complete") is not True:
+        out_gaps.append("elenco delle voci non dichiarato completo (items_complete)")
+    sheet_rules.check_outcome(doc, True, False, out_gaps, errors)
     return errors
 
 
