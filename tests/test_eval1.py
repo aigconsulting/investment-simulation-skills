@@ -133,3 +133,63 @@ class Eval1Validators(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Eval1Specific(unittest.TestCase):
+    """Tema 8: punti specifici del giudizio."""
+
+    def _sens_recompute(self, d):
+        import investment  # noqa: F401 (motore già sul path tramite i validatori)
+        alts = {a["name"]: a["values"] for a in d["alternatives"] if a["values"] is not None}
+        r = investment.sensitivity_npv(d["base_flows"]["values"], alts, d["discount_rate"]["value"])
+        for n, v in r["alternatives"].items():
+            d["results"]["alternatives"][n].update(npv=v["npv"], delta=v["delta"])
+
+    def test_sensitivity_values_without_rule_or_source_rejected(self):
+        def change(d):
+            d["alternatives"][0]["rule"] = None
+        errs = errs_of("sensitivity-analyzer", change)
+        self.assertTrue(any("non si calcolano a mano" in e for e in errs), errs)
+
+    def test_sensitivity_component_driver_needs_breakdown(self):
+        def change(d):
+            d["alternatives"][0]["driver"] = "ricavi"
+        errs = errs_of("sensitivity-analyzer", change)
+        self.assertTrue(any("variazione su una componente" in e for e in errs), errs)
+
+    def test_sensitivity_component_driver_with_breakdown_accepted(self):
+        def change(d):
+            d["base_components"] = [
+                {"name": "ricavi", "values": [0, 50000, 60000, 70000], "status": "IPOTESI", "source": None},
+                {"name": "costi", "values": [-100000, -20000, -20000, -20000], "status": "IPOTESI", "source": None},
+            ]
+            a = d["alternatives"][0]
+            a["driver"] = "ricavi"
+            a["change"] = "-10% dei ricavi dei periodi 1-3"
+            a["rule"] = {"operation": "component_flows", "factors": {"ricavi": 0.9}}
+            a["values"] = [-100000, 25000, 34000, 43000]
+            self._sens_recompute(d)
+        self.assertEqual(errs_of("sensitivity-analyzer", change), [])
+
+    def test_sensitivity_rule_values_are_recomputed(self):
+        def change(d):
+            d["alternatives"][0]["values"][1] += 1
+        errs = errs_of("sensitivity-analyzer", change)
+        self.assertTrue(any("ricalcolo col motore" in e for e in errs), errs)
+
+    def test_decision_source_unexamined_document_rejected(self):
+        def change(d):
+            alt = d["alternatives"][0]["id"]
+            d["decision"] = {"status": "DECISIONE_APPROVATA", "chosen_alternative_id": alt,
+                             "source": {"kind": "documento", "ref": "verbale del 2026-02-20", "date": "2026-02-20", "examined": False}}
+        errs = errs_of("investment-decision-support", change)
+        self.assertTrue(any("decision.source" in e for e in errs), errs)
+
+    def test_decision_declared_in_message_accepted(self):
+        def change(d):
+            alt = d["alternatives"][0]["id"]
+            d["decision"] = {"status": "DECISIONE_APPROVATA", "chosen_alternative_id": alt,
+                             "source": {"kind": "messaggio_utente", "ref": "messaggio del 2026-03-01: verbale del 2026-02-20 citato",
+                                        "date": "2026-03-01", "examined": False}}
+        errs = errs_of("investment-decision-support", change)
+        self.assertFalse(any("decision" in e for e in errs), errs)

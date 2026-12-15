@@ -4,7 +4,7 @@
 2. **Esito**: `COMPLETO`, `PARZIALE`, `BLOCCATO_DA_DATI` o `BLOCCATO_DA_FONTI`, con motivo.
 3. **Tasso di sconto**: valore (frazione per periodo), periodo, nominale/reale, stato, fonte.
 4. **Flussi base**: valori dal periodo 0, stato, fonte (riferimento, data, esaminata sì/no).
-5. **Alternative**: nome, driver, variazione (con i periodi interessati), motivazione dell'utente (`null` se non la dà), modalità (`singola_variabile` o `congiunto`), flussi (stesso numero di periodi della base; `null` con stato `MANCANTE` se ignoti), stato, fonte.
+5. **Alternative**: nome, driver, variazione (con i periodi interessati), motivazione dell'utente (`null` se non la dà), modalità (`singola_variabile` o `congiunto`), regola del motore (`scale_flows` o `component_flows` con i fattori; `null` per flussi forniti dall'utente), flussi (stesso numero di periodi della base; `null` con stato `MANCANTE` se ignoti), stato, fonte.
 6. **Risultati**: VAN base; per ogni alternativa VAN e differenza dalla base, con stato non migliore dei dati di partenza; `null` quando non calcolabile.
 7. **Limiti**: ipotesi, esclusioni, avvertenze.
 

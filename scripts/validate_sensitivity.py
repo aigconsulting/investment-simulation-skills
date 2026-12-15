@@ -74,6 +74,11 @@ PLACEHOLDER = re.compile(
 RATIONALE_PLACEHOLDER = re.compile(
     r"motivazion\w*\s+(non\b|n\.?\s?d\b|assente|mancante|da\s+(definire|indicare))|senza\s+motivazion|"
     r"(non|nessuna)\s+(\w+\s+)?(motivazion\w*)", re.IGNORECASE)
+# driver su una componente (ricavi, costi operativi, prezzo, volume): con soli flussi netti non si calcola
+COMPONENT_DRIVER = re.compile(
+    r"\b(ricav\w*|prezz\w*|volum\w*|vendit\w*|incass\w*|quantit\w*|cost[oi](?!\s+(?:iniziale|dell['’]investimento|di\s+investimento)))",
+    re.IGNORECASE)
+RULES = {"scale_flows", "component_flows"}
 RATE_DRIVER = re.compile(r"^\s*(tasso(\s+di)?(\s+sconto)?|discount[_ ]rate)\s*$", re.IGNORECASE)
 
 
@@ -200,6 +205,33 @@ def validate(doc):
     # tasso (regole comuni a return e sensitivity: sheet_rules.check_discount_rate)
     dr, rate, rate_status = sheet_rules.check_discount_rate(doc, unit, as_of, errors)
 
+    # scomposizione facoltativa dei flussi base (ricavi, costi, investimento con segno): somma = flussi base
+    comps = doc.get("base_components")
+    comp_series = None
+    if comps is not None:
+        if not isinstance(comps, list) or not comps:
+            errors.append("base_components: elenco di {name, values, status, source} oppure null")
+        else:
+            comp_series = {}
+            for j, c in enumerate(comps):
+                ctag = f"base_components[{j}]"
+                if not isinstance(c, dict) or not _text(c.get("name")) or c.get("name") in comp_series:
+                    errors.append(f"{ctag}: oggetto con name univoco richiesto")
+                    comp_series = None
+                    break
+                v = c.get("values")
+                if not isinstance(v, list) or not v or not all(_num(x) for x in v) or (base_vals is not None and len(v) != len(base_vals)):
+                    errors.append(f"{ctag}.values: numeri con segno, uno per periodo come i flussi base")
+                    comp_series = None
+                    break
+                _status(c, ctag, errors)
+                sheet_rules.status_source(c.get("status"), c.get("source"), ctag, errors, as_of)
+                comp_series[c["name"]] = v
+            if comp_series is not None and base_vals is not None:
+                total = investment.component_flows(comp_series, {})
+                if not all(_close(x, y) for x, y in zip(total, base_vals)):
+                    errors.append(f"base_components: la somma per periodo (component_flows) = {total!r} deve coincidere con base_flows.values")
+
     # alternative
     alts = doc.get("alternatives")
     alt_vals = {}
@@ -242,6 +274,31 @@ def validate(doc):
         if vals is not None and base_vals is not None and len(vals) != len(base_vals):
             errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {len(vals)}")
             vals = None
+        # flussi alternativi: calcolati col motore da una regola dichiarata (rule) o forniti dall'utente (source)
+        rule = a.get("rule")
+        if rule is not None:
+            if not isinstance(rule, dict) or rule.get("operation") not in RULES:
+                errors.append(f"{tag}.rule: {{operation: scale_flows|component_flows, factors}} oppure null")
+            elif vals is not None and base_vals is not None:
+                try:
+                    if rule["operation"] == "scale_flows":
+                        exp_vals = investment.scale_flows(base_vals, rule.get("factors"))
+                    elif comp_series is None:
+                        exp_vals = None
+                        errors.append(f"{tag}.rule: component_flows richiede base_components (scomposizione dei flussi base dichiarata dall'utente)")
+                    else:
+                        exp_vals = investment.component_flows(comp_series, rule.get("factors"))
+                except (ValueError, TypeError) as exc:
+                    exp_vals = None
+                    errors.append(f"{tag}.rule: fattori non validi ({exc})")
+                if exp_vals is not None and not all(_close(x, y) for x, y in zip(vals, exp_vals)):
+                    errors.append(f"{tag}.values: ricalcolo col motore ({rule['operation']}) = {exp_vals!r}")
+        elif vals is not None and a.get("source") is None:
+            errors.append(f"{tag}: flussi alternativi senza regola del motore (rule scale_flows o component_flows) né fonte: non si calcolano a mano")
+        if vals is not None and _text(a.get("driver")) and COMPONENT_DRIVER.search(a["driver"]):
+            by_components = isinstance(rule, dict) and rule.get("operation") == "component_flows"
+            if not by_components and not (rule is None and a.get("source") is not None):
+                errors.append(f"{tag}.driver: variazione su una componente ({a['driver']!r}) con soli flussi netti: serve la scomposizione (base_components e rule component_flows) o i flussi alternativi forniti dall'utente; se l'utente chiede la variazione sui flussi netti il driver è «flussi netti»")
         if vals is not None and _text(name):
             alt_vals[name] = (vals, a.get("status"))
 

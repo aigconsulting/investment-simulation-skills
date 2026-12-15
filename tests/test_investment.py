@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from scripts.investment import (npv, cumulative, roi, payback, irr, tco, loan_schedule, sensitivity_npv, sum_nominal,
-                                net_by_period, loan_summary, coverage, readiness)
+                                net_by_period, loan_summary, coverage, readiness, scale_flows, component_flows)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -95,6 +95,18 @@ class InvestmentTests(unittest.TestCase):
         self.assertTrue(res["by_scenario"][0]["ready"])
         self.assertEqual(res["by_scenario"][1]["open_ids"], ["H2"])  # valuta diversa: aperta
         self.assertEqual(res["by_scenario"][1]["hypothesis_ids"], ["H2"])
+
+    def test_scale_and_component_flows(self):
+        self.assertEqual(scale_flows([-100000, 30000, 40000, 50000], [1, .9, .9, .9]), [-100000, 27000, 36000, 45000])
+        with self.assertRaises(ValueError):
+            scale_flows([1, 2], [1])
+        comp = {"investimento": [-100000, 0, 0], "ricavi": [0, 50000, 60000], "costi": [0, -20000, -20000]}
+        self.assertEqual(component_flows(comp, {}), [-100000, 30000, 40000])
+        self.assertEqual(component_flows(comp, {"ricavi": .9}), [-100000, 25000, 34000])
+        with self.assertRaises(ValueError):
+            component_flows(comp, {"prezzo": .9})
+        with self.assertRaises(ValueError):
+            component_flows({"a": [1, 2], "b": [1]}, {})
 
     def test_cli_new_operations(self):
         req = {"operation": "sum_nominal", "inputs": {"values": [1, 2]}}

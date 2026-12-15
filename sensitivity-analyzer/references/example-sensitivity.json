@@ -48,11 +48,20 @@
   },
   "alternatives": [
     {
-      "name": "Ricavi -10%",
-      "driver": "ricavi annui",
-      "change": "-10% dei flussi dei periodi 1-3",
-      "rationale": "variazione di prova dell'esempio",
+      "name": "Flussi netti -10%",
+      "driver": "flussi netti",
+      "change": "-10% dei flussi dei periodi 1-3, periodo 0 escluso",
+      "rationale": "variazione percentuale sui flussi netti, come chiesto dall'utente (esempio)",
       "mode": "singola_variabile",
+      "rule": {
+        "operation": "scale_flows",
+        "factors": [
+          1,
+          0.9,
+          0.9,
+          0.9
+        ]
+      },
       "values": [
         -100000,
         27000,
@@ -66,8 +75,17 @@
       "name": "Costo iniziale +10%",
       "driver": "investimento iniziale",
       "change": "+10% del flusso del periodo 0",
-      "rationale": "variazione di prova dell'esempio",
+      "rationale": "variazione chiesta dall'utente (esempio)",
       "mode": "singola_variabile",
+      "rule": {
+        "operation": "scale_flows",
+        "factors": [
+          1.1,
+          1,
+          1,
+          1
+        ]
+      },
       "values": [
         -110000,
         30000,
@@ -78,11 +96,20 @@
       "source": null
     },
     {
-      "name": "Ricavi -10% e costo iniziale +10%",
-      "driver": "ricavi annui e investimento iniziale",
+      "name": "Flussi netti -10% e costo iniziale +10%",
+      "driver": "flussi netti e investimento iniziale",
       "change": "entrambe le variazioni",
-      "rationale": "variazione di prova dell'esempio",
+      "rationale": "variazioni chieste dall'utente (esempio)",
       "mode": "congiunto",
+      "rule": {
+        "operation": "scale_flows",
+        "factors": [
+          1.1,
+          0.9,
+          0.9,
+          0.9
+        ]
+      },
       "values": [
         -110000,
         27000,
@@ -99,7 +126,7 @@
       "status": "IPOTESI"
     },
     "alternatives": {
-      "Ricavi -10%": {
+      "Flussi netti -10%": {
         "npv": -8413.351623228184,
         "delta": -10176.294264085751,
         "status": "IPOTESI"
@@ -109,7 +136,7 @@
         "delta": -10000.0,
         "status": "IPOTESI"
       },
-      "Ricavi -10% e costo iniziale +10%": {
+      "Flussi netti -10% e costo iniziale +10%": {
         "npv": -18413.351623228184,
         "delta": -20176.29426408575,
         "status": "IPOTESI"

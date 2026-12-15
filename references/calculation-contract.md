@@ -16,6 +16,8 @@ Motore Python standard library. Tutti i flussi sono incrementali, nella stessa v
 | net_by_period | flows (`[{period, amount}]` con segno), horizon | Netto per periodo 0..orizzonte; `null` nei periodi senza flussi |
 | loan_summary | principal, periodic_rate, periods | Rata, interessi totali e pagamenti totali di `loan_schedule` |
 | coverage | alternatives, criteria, evidence | Copertura alternativa-criterio (evidenza `VERIFICATO`/`DICHIARATO`/`DECISIONE_APPROVATA` con contenuto, o `NON_APPLICABILE`) e criteri con unità diverse; nessun punteggio |
+| scale_flows | values, factors (uno per periodo, 1 = invariato) | Flussi alternativi da flussi netti (per esempio -10% dei periodi 1-3) |
+| component_flows | components (`{nome: valori con segno}`), factors (`{nome: fattore}`) | Flussi netti da componenti (ricavi, costi, investimento) con variazione su una componente |
 | readiness | scenarios, assumptions, currency | Ipotesi aperte, ipotesi di lavoro e scenario pronto o no; nessun giudizio |
 
 Ogni somma, netto o totale di una scheda si calcola con queste operazioni (mai a mano, con script propri o con un'operazione impropria come `tco` a tasso 0).

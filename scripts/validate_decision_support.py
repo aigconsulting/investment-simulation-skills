@@ -341,6 +341,9 @@ def validate(doc):
             errors.append("decision: DECISIONE_APPROVATA richiede un riferimento (messaggio o documento) in source")
         elif not _iso(csrc.get("date")):
             errors.append("decision.source.date: DECISIONE_APPROVATA richiede un riferimento datato")
+        elif csrc.get("kind") == "documento" and not csrc.get("examined"):
+            errors.append("decision.source: la decisione riferita dall'utente si registra come messaggio_utente "
+                          "(ref «messaggio del <data>: verbale del <data> citato»); un documento come fonte va esaminato")
         if decision.get("chosen_alternative_id") not in alt_ids:
             errors.append("decision.chosen_alternative_id: alternativa presente nella scheda, scelta dall'utente")
     else:

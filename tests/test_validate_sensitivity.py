@@ -33,8 +33,8 @@ class ValidateSensitivity(unittest.TestCase):
         a = sample(); a["results"]["base_npv"]["value"] += 1
         self.bad(a, "results.base_npv.value")
         for k in ("npv", "delta"):
-            a = sample(); a["results"]["alternatives"]["Ricavi -10%"][k] += 1
-            self.bad(a, f"[Ricavi -10%].{k}")
+            a = sample(); a["results"]["alternatives"]["Flussi netti -10%"][k] += 1
+            self.bad(a, f"[Flussi netti -10%].{k}")
 
     def test_flows_length_matches_horizon_and_base(self):
         a = sample(); a["context"]["horizon_periods"] = 4
@@ -95,7 +95,7 @@ class ValidateSensitivity(unittest.TestCase):
     def test_result_status_not_better_than_inputs(self):
         a = sample(); a["results"]["base_npv"]["status"] = "VERIFICATO"
         self.bad(a, "migliore del più debole")
-        a = sample(); a["results"]["alternatives"]["Ricavi -10%"]["status"] = "DICHIARATO"
+        a = sample(); a["results"]["alternatives"]["Flussi netti -10%"]["status"] = "DICHIARATO"
         self.bad(a, "migliore del più debole")
 
     def test_verified_and_declared_need_sources(self):
@@ -106,7 +106,7 @@ class ValidateSensitivity(unittest.TestCase):
         a = sample(); a["alternatives"][0]["status"] = "DICHIARATO"
         self.bad(a, "DICHIARATO richiede un riferimento")
         a["alternatives"][0]["source"] = {"kind": "messaggio_utente", "ref": "email utente", "date": None, "examined": False}
-        a["results"]["alternatives"]["Ricavi -10%"]["status"] = "DICHIARATO"
+        a["results"]["alternatives"]["Flussi netti -10%"]["status"] = "DICHIARATO"
         a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = {"kind": "messaggio_utente", "ref": "x", "date": None, "examined": False}
         a["discount_rate"]["status"] = "DICHIARATO"; a["discount_rate"]["source"] = {"kind": "messaggio_utente", "ref": "x", "date": None, "examined": False}
         a["results"]["base_npv"]["status"] = "DICHIARATO"
@@ -243,7 +243,7 @@ class ValidateSensitivity(unittest.TestCase):
         for drv in ("tasso", "Tasso di sconto", "discount_rate"):
             a = sample(); a["alternatives"][0]["driver"] = drv
             self.bad(a, "variazione del tasso non è supportata")
-        a = sample(); a["alternatives"][0]["driver"] = "tasso di crescita dei ricavi"
+        a = sample(); a["alternatives"][0]["driver"] = "tasso di utilizzo dell'impianto"
         self.assertEqual(validate(a), [])
 
     def _blocked_unknown_period(self):
@@ -308,7 +308,8 @@ class ValidateSensitivity(unittest.TestCase):
         self.bad(b, "stesso numero di periodi")
 
     def test_recompute_helper_consistent(self):
-        a = sample(); a["alternatives"][0]["values"][1] += 5000; recompute(a)
+        a = sample(); a["alternatives"][0]["rule"]["factors"][1] = 0.8
+        a["alternatives"][0]["values"][1] = a["base_flows"]["values"][1] * 0.8; recompute(a)
         self.assertEqual(validate(a), [])
 
 

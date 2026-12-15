@@ -188,6 +188,28 @@ def loan_summary(principal, periodic_rate, periods):
             "total_payments": finite_result(math.fsum(r["payment"] for r in rows))}
 
 
+def scale_flows(values, factors):
+    """Flussi alternativi da flussi netti: ogni periodo moltiplicato per il suo fattore (1 = invariato)."""
+    f, k = flows(values), flows(factors)
+    if len(k) != len(f):
+        raise ValueError("One factor per period required")
+    return [finite_result(a * b) for a, b in zip(f, k)]
+
+
+def component_flows(components, factors):
+    """Flussi netti da componenti con segno ({nome: valori}) e fattori per componente (assente = 1)."""
+    if not isinstance(components, dict) or not components:
+        raise ValueError("Named components required")
+    if not isinstance(factors, dict) or any(name not in components for name in factors):
+        raise ValueError("Factors only for existing components")
+    series = {name: flows(v) for name, v in components.items()}
+    n = {len(v) for v in series.values()}
+    if len(n) != 1:
+        raise ValueError("Components must share the same horizon")
+    k = {name: number(factors.get(name, 1)) for name in series}
+    return [finite_result(math.fsum(series[name][t] * k[name] for name in series)) for t in range(n.pop())]
+
+
 SOLID_STATUSES = {"VERIFICATO", "DICHIARATO", "DECISIONE_APPROVATA"}
 OPEN_STATUSES = {"MANCANTE", "DA_CONFERMARE", "CONFLITTO_FONTI", "NON_VERIFICABILE", "PROPOSTA"}
 MONETARY_KINDS = {"prezzo", "costo", "beneficio", "investimento", "contributo"}
@@ -252,7 +274,8 @@ OPERATIONS = {"npv": npv, "cumulative": cumulative, "roi": roi, "payback": payba
               "irr": irr, "tco": tco, "loan_schedule": loan_schedule,
               "sensitivity_npv": sensitivity_npv, "sum_nominal": sum_nominal,
               "net_by_period": net_by_period, "loan_summary": loan_summary,
-              "coverage": coverage, "readiness": readiness}
+              "coverage": coverage, "readiness": readiness, "scale_flows": scale_flows,
+              "component_flows": component_flows}
 
 
 def main():
