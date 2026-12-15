@@ -10,3 +10,5 @@
 Regole di forma: flussi e tasso mai inventati né sostituiti con zero; tasso e flussi nello stesso periodo; risultati ricalcolabili con `scripts/investment.py`; nessun campo di rendimento garantito, ammissibilità, merito creditizio o classifica.
 
 **Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.
+
+**Fonti**: `{kind, ref, date, examined, date_note}`; documento citato e non fornito = `DICHIARATO`, `kind` `documento`, `examined` false (mai `DA_CONFERMARE` per questo solo motivo); `VERIFICATO` solo con documento esaminato e datato non oltre `as_of`; `CONFLITTO_FONTI` solo con due documenti distinti ed esaminati.

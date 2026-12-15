@@ -156,33 +156,26 @@ def _unique_ids(items, name, errors):
 
 
 
-def _source_of(obj, tag, errors, track):
+def _source_of(obj, tag, errors, track, as_of=None):
     src = obj.get("source")
     ok = False
     if src is not None:
-        ok = _check_source(src, f"{tag}.source", errors)
+        ok = sheet_rules.check_source(src, f"{tag}.source", errors, as_of)
         track(src)
     return src, ok
 
 
-def _status_rules(obj, tag, errors, src, src_ok, st, has_content):
+def _status_rules(obj, tag, errors, src, src_ok, st, has_content, as_of=None):
+    """Stato e fonte nella forma comune (sheet_rules); ritorna True se l'oggetto è CONFLITTO_FONTI o NON_VERIFICABILE."""
+    unexamined = src_ok and src.get("kind") == "documento" and src.get("examined") is False
     if st == "VERIFICATO" and not (src_ok and src.get("kind") == "documento" and src.get("examined") is True and _iso(src.get("date"))):
-        errors.append(f"{tag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat non è mai VERIFICATO)")
+        errors.append(f"{tag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat o un documento citato e non esaminato non è mai VERIFICATO)")
     if st in ("DICHIARATO", "DECISIONE_APPROVATA") and not src_ok:
-        errors.append(f"{tag}: {st} richiede un riferimento (messaggio o data) in source.ref")
-    conf = obj.get("conflict_sources")
-    if st == "CONFLITTO_FONTI":
-        good = []
-        if isinstance(conf, list):
-            for j, c in enumerate(conf):
-                if _check_source(c, f"{tag}.conflict_sources[{j}]", errors) and c.get("kind") == "documento" and c.get("examined") is True:
-                    good.append(c["ref"])
-        if len(set(good)) < 2:
-            errors.append(f"{tag}: CONFLITTO_FONTI richiede almeno due fonti documentali distinte ed esaminate in conflict_sources")
-        return True
-    if conf is not None:
-        errors.append(f"{tag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
-    return st == "NON_VERIFICABILE"
+        errors.append(f"{tag}: {st} richiede un riferimento (messaggio o documento) in source.ref")
+    if st == "DA_CONFERMARE" and unexamined:
+        errors.append(f"{tag}: valore riferito dall'utente da un documento citato e non esaminato: DICHIARATO con kind documento ed examined false, mai DA_CONFERMARE per questo solo motivo")
+    conflict = sheet_rules.check_conflict(st, obj.get("conflict_sources"), obj.get("value") is not None and "value" in obj, tag, errors, as_of)
+    return conflict or st in ("CONFLITTO_FONTI", "NON_VERIFICABILE")
 
 
 def validate(doc):
@@ -217,6 +210,7 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: nessuna conclusione di merito, probabilità o garanzia")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
     cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     if doc.get("analysis_type") != "scheda_scenari":
@@ -252,8 +246,8 @@ def validate(doc):
         if st not in STATUSES:
             errors.append(f"{tag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
             continue
-        src, ok = _source_of(c, tag, errors, track)
-        if _status_rules(c, tag, errors, src, ok, st, True):
+        src, ok = _source_of(c, tag, errors, track, as_of)
+        if _status_rules(c, tag, errors, src, ok, st, True, as_of):
             state["flagged"] = True
         if st in UNRESOLVED or st == "PROPOSTA":
             constraints_open = True
@@ -337,10 +331,10 @@ def validate(doc):
                 errors.append(f"{tag}: valore null richiede stato MANCANTE, NON_APPLICABILE, CONFLITTO_FONTI o PROPOSTA (un dato ignoto non è zero né un parametro presunto)")
         if st in ("MANCANTE", "NON_APPLICABILE", "CONFLITTO_FONTI") and val is not None:
             errors.append(f"{tag}: con un valore presente lo stato non può essere {st}")
-        src, ok = _source_of(a, tag, errors, track)
+        src, ok = _source_of(a, tag, errors, track, as_of)
         if val is not None and not ok:
             errors.append(f"{tag}: ogni valore ha una fonte (messaggio dell'utente o documento): nessun valore inventato")
-        if _status_rules(a, tag, errors, src, ok, st, val is not None):
+        if _status_rules(a, tag, errors, src, ok, st, val is not None, as_of):
             state["flagged"] = True
         mismatch = kind in MONETARY and val is not None and (cur is None or u != cur)
         is_open = st in UNRESOLVED or st == "PROPOSTA" or mismatch

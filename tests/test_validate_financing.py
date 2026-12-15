@@ -127,7 +127,8 @@ class ValidateFinancing(unittest.TestCase):
         a = sample(); r = a["results"]["by_scenario"][3]
         r["total_nominal_outflows"] -= 15000
         self.bad(a, "total_nominal_outflows")
-        a = sample(); scn(a, "S4")["terms"]["grant_amount"].update(value=40000, status="DECISIONE_APPROVATA")
+        a = sample(); scn(a, "S4")["terms"]["grant_amount"].update(value=40000, status="DECISIONE_APPROVATA",
+                                                             source=copy.deepcopy(DOC_SRC))
         self.assertEqual(validate(a), [])  # anche concesso, non riduce i pagamenti: resta un dato a parte
 
     def test_no_ranking_order_or_fields(self):

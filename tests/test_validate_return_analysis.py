@@ -91,7 +91,7 @@ class ValidateReturn(unittest.TestCase):
 
     def test_verified_flows_need_examined_dated_source(self):
         a = sample(); a["flows"]["status"] = "VERIFICATO"
-        self.bad(a, "VERIFICATO richiede fonte esaminata")
+        self.bad(a, "VERIFICATO richiede un documento esaminato")
 
     def test_declared_needs_source(self):
         a = sample(); a["flows"]["status"] = "DICHIARATO"

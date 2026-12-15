@@ -122,34 +122,13 @@ def _opt_text(obj, key, tag, errors):
         errors.append(f"{tag}.{key}: nessuna conclusione di merito, consiglio o garanzia nei campi della scheda (le avvertenze vanno in limits)")
 
 
-def _status_source(st, src, tag, errors):
-    """Regole comuni fra stato e fonte. Ritorna (src_ok, documento_non_esaminato)."""
-    src_ok = False
-    unexamined = False
-    if src is not None:
-        src_ok = _check_source(src, f"{tag}.source", errors)
-        if src_ok and src.get("kind") == "documento" and src.get("examined") is False:
-            unexamined = True
-    if st == "VERIFICATO" and not (src_ok and src.get("kind") == "documento" and src.get("examined") is True and _iso(src.get("date"))):
-        errors.append(f"{tag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat non è mai VERIFICATO)")
-    if st == "DICHIARATO" and not src_ok:
-        errors.append(f"{tag}: DICHIARATO richiede un riferimento (messaggio o data) in source.ref")
-    return src_ok, unexamined
+def _status_source(st, src, tag, errors, as_of=None):
+    """Regole comuni fra stato e fonte (sheet_rules). Ritorna (src_ok, documento_non_esaminato)."""
+    return sheet_rules.status_source(st, src, tag, errors, as_of)
 
 
-def _conflict(st, conf, value, tag, errors):
-    if st == "CONFLITTO_FONTI":
-        good = []
-        if isinstance(conf, list):
-            for j, c in enumerate(conf):
-                if _check_source(c, f"{tag}.conflict_sources[{j}]", errors) and c.get("kind") == "documento" and c.get("examined") is True:
-                    good.append(c["ref"])
-        if len(set(good)) < 2:
-            errors.append(f"{tag}: CONFLITTO_FONTI richiede almeno due fonti documentali distinte ed esaminate in conflict_sources")
-        if value is not None:
-            errors.append(f"{tag}: con CONFLITTO_FONTI il valore è null (non si sceglie una fonte)")
-    elif conf is not None:
-        errors.append(f"{tag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
+def _conflict(st, conf, value, tag, errors, as_of=None):
+    return sheet_rules.check_conflict(st, conf, value is not None, tag, errors, as_of)
 
 
 def validate(doc):
@@ -187,6 +166,7 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: nessuna conclusione di merito o garanzia")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     ob = ctx.get("opening_balance")
@@ -205,7 +185,7 @@ def validate(doc):
                 errors.append("context.opening_balance.value: numero finito (anche negativo o zero se dichiarato); se ignoto opening_balance è null")
             elif ob.get("value") == 0 and ost not in SOLID:
                 errors.append("context.opening_balance.value: zero ammesso solo se dichiarato o verificato con fonte")
-            s_ok, ob_unexamined = _status_source(ost, ob.get("source"), "context.opening_balance", errors)
+            s_ok, ob_unexamined = _status_source(ost, ob.get("source"), "context.opening_balance", errors, as_of)
             _opt_text(ob, "note", "context.opening_balance", errors)
             ob_ok = _num(ob.get("value")) and ost in WITH_AMOUNT
 
@@ -304,9 +284,9 @@ def validate(doc):
             errors.append(f"{tag}: flussi di finanziamento non ammessi nella prospettiva progetto_non_finanziato (non mescolare progetto e investitore dopo finanziamento)")
 
         src = it.get("source")
-        _ok, unex = _status_source(st, src, tag, errors)
+        _ok, unex = _status_source(st, src, tag, errors, as_of)
         doc_unexamined = doc_unexamined or unex
-        _conflict(st, it.get("conflict_sources"), amount, tag, errors)
+        _conflict(st, it.get("conflict_sources"), amount, tag, errors, as_of)
 
         if amount is None:
             if rng is not None:

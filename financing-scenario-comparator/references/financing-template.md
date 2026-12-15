@@ -9,3 +9,5 @@
 Regole di forma: dati ignoti `null` (mai segnaposto né zero); tassi, durate e condizioni mai inventati; nessuna conversione di tasso, durata o valuta; il contributo non si sottrae dai pagamenti; scenari nell'ordine di input; stati dal vocabolario skills-core 0.4.0; risultati ricalcolabili dalle condizioni con `scripts/validate_financing.py`; nessun campo di garanzia, concessione, ammissibilità, merito creditizio, parere, classifica o TAEG.
 
 **Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.
+
+**Fonti**: `{kind, ref, date, examined, date_note}`; documento citato e non fornito = `DICHIARATO`, `kind` `documento`, `examined` false (mai `DA_CONFERMARE` per questo solo motivo); `VERIFICATO` solo con documento esaminato e datato non oltre `as_of`; `CONFLITTO_FONTI` solo con due documenti distinti ed esaminati.

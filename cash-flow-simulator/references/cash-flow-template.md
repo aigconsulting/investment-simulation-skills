@@ -9,3 +9,5 @@
 Regole di forma: dati ignoti `null` (mai segnaposto né zero); un flusso mancante resta `MANCANTE` e non entra nei risultati; risultato contabile e ammortamento fuori dalla cassa; contributi non concessi mai sommati; flussi di finanziamento solo nella prospettiva dell'investitore dopo finanziamento; nessuna conversione di valuta; stati dal vocabolario skills-core 0.4.0; risultati ricalcolabili dai flussi con `scripts/validate_cash_flow.py`; nessun campo di garanzia, ammissibilità, merito creditizio, parere o classifica.
 
 **Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.
+
+**Fonti**: `{kind, ref, date, examined, date_note}`; documento citato e non fornito = `DICHIARATO`, `kind` `documento`, `examined` false (mai `DA_CONFERMARE` per questo solo motivo); `VERIFICATO` solo con documento esaminato e datato non oltre `as_of`; `CONFLITTO_FONTI` solo con due documenti distinti ed esaminati.

@@ -26,6 +26,20 @@ NOTE_FIELD = {
 }
 
 
+# un dato con valore e fonte per ogni skill (per le regole comuni di stato e fonte)
+DATUM = {
+    "investment-return-analyzer": lambda d: d["flows"],
+    "sensitivity-analyzer": lambda d: d["base_flows"],
+    "investment-cost-analyzer": lambda d: d["items"][0],
+    "cash-flow-simulator": lambda d: d["flows"][0],
+    "financing-scenario-comparator": lambda d: d["scenarios"][0]["terms"]["principal"],
+    "investment-decision-support": lambda d: d["evidence"][0],
+    "investment-scenario-designer": lambda d: d["assumptions"][0],
+}
+VALUE_KEY = {"investment-return-analyzer": "values", "sensitivity-analyzer": "values", "investment-cost-analyzer": "amount",
+             "cash-flow-simulator": "amount"}
+
+
 def load(skill):
     mod, ex = SKILLS[skill]
     validate = importlib.import_module(f"scripts.{mod}").validate
@@ -79,6 +93,65 @@ class SheetRules(unittest.TestCase):
             validate, doc = load(skill)
             get(doc)["note"] = "ti consiglio questa"
             self.assertTrue(any("merito" in e for e in validate(doc)), skill)
+
+
+    def errs_with(self, skill, status, source, conflict=None, clear_value=False):
+        validate, doc = load(skill)
+        d = DATUM[skill](doc)
+        d["status"] = status
+        d["source"] = source
+        if conflict is not None:
+            d["conflict_sources"] = conflict
+        if clear_value:
+            d[VALUE_KEY.get(skill, "value")] = None
+        return validate(doc)
+
+    def test_document_without_date_needs_date_note(self):
+        src = {"kind": "documento", "ref": "preventivo citato dall'utente (messaggio del 2026-03-01)", "date": None, "examined": False}
+        for skill in SKILLS:
+            errs = self.errs_with(skill, "DICHIARATO", dict(src))
+            self.assertTrue(any("date_note richiesto" in e for e in errs), (skill, errs))
+            errs = self.errs_with(skill, "DICHIARATO", dict(src, date_note="«ricevuto ieri»: data relativa non convertita"))
+            self.assertFalse(any("date_note" in e or ".source" in e for e in errs), (skill, errs))
+
+    def test_cited_document_is_declared_not_to_confirm(self):
+        src = {"kind": "documento", "ref": "offerta citata dall'utente", "date": "2026-02", "examined": False}
+        for skill in SKILLS:
+            errs = self.errs_with(skill, "DA_CONFERMARE", dict(src))
+            self.assertTrue(any("mai DA_CONFERMARE per questo solo motivo" in e for e in errs), (skill, errs))
+            errs = self.errs_with(skill, "VERIFICATO", dict(src))
+            self.assertTrue(any("VERIFICATO richiede un documento esaminato" in e for e in errs), (skill, errs))
+
+    def test_verified_document_dated_after_as_of(self):
+        late = {"kind": "documento", "ref": "preventivo del 2027-02-18", "date": "2027-02-18", "examined": True}
+        for skill in SKILLS:
+            errs = self.errs_with(skill, "VERIFICATO", dict(late))
+            self.assertTrue(any("dopo la data della scheda" in e for e in errs), (skill, errs))
+            errs = self.errs_with(skill, "VERIFICATO", dict(late, date="2027"))  # anche una data parziale successiva
+            self.assertTrue(any("dopo la data della scheda" in e for e in errs), (skill, errs))
+
+    def test_user_message_is_never_examined(self):
+        msg = {"kind": "messaggio_utente", "ref": "messaggio dell'utente del 2026-03-01", "date": "2026-03-01", "examined": True}
+        for skill in SKILLS:
+            errs = self.errs_with(skill, "DICHIARATO", msg)
+            self.assertTrue(any("non è un documento esaminato" in e for e in errs), (skill, errs))
+
+    def test_conflict_needs_two_examined_documents(self):
+        one = [{"kind": "documento", "ref": "preventivo A", "date": "2026-02-01", "examined": True}]
+        unexamined = one + [{"kind": "documento", "ref": "preventivo B", "date": "2026-02-02", "examined": False}]
+        for skill in SKILLS:
+            for conf in (one, unexamined):
+                errs = self.errs_with(skill, "CONFLITTO_FONTI", None, copy.deepcopy(conf), clear_value=True)
+                self.assertTrue(any("almeno due fonti documentali distinte ed esaminate" in e for e in errs), (skill, errs))
+
+    def test_source_helpers(self):
+        from datetime import date
+        errs = []
+        self.assertTrue(sheet_rules.check_source({"kind": "documento", "ref": "x", "date": "2026-12", "examined": True},
+                                                 "s", errs, date(2026, 12, 15)))
+        self.assertEqual(errs, [])  # dicembre 2026 inizia prima di as_of
+        self.assertEqual(sheet_rules.date_start("2027"), date(2027, 1, 1))
+        self.assertIsNone(sheet_rules.date_start("gennaio"))
 
 
 if __name__ == "__main__":

@@ -159,6 +159,7 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: nessuna conclusione di merito o garanzia")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     if doc.get("analysis_type") != "scheda_finanziamenti":
@@ -274,27 +275,9 @@ def validate(doc):
                     errors.append(f"{ttag}: NON_APPLICABILE non ammesso per una condizione essenziale del calcolo")
             elif st in ("MANCANTE", "NON_APPLICABILE", "CONFLITTO_FONTI"):
                 errors.append(f"{ttag}: con un valore presente lo stato non può essere {st}")
-            src = t.get("source")
-            src_ok = False
-            if src is not None:
-                src_ok = _check_source(src, f"{ttag}.source", errors)
-                if src_ok and src.get("kind") == "documento" and src.get("examined") is False:
-                    doc_unexamined = True
-            if st == "VERIFICATO" and not (src_ok and src.get("kind") == "documento" and src.get("examined") is True and _iso(src.get("date"))):
-                errors.append(f"{ttag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat non è mai VERIFICATO)")
-            if st == "DICHIARATO" and not src_ok:
-                errors.append(f"{ttag}: DICHIARATO richiede un riferimento (messaggio o data) in source.ref")
-            conf = t.get("conflict_sources")
-            if st == "CONFLITTO_FONTI":
-                good = []
-                if isinstance(conf, list):
-                    for j, c in enumerate(conf):
-                        if _check_source(c, f"{ttag}.conflict_sources[{j}]", errors) and c.get("kind") == "documento" and c.get("examined") is True:
-                            good.append(c["ref"])
-                if len(set(good)) < 2:
-                    errors.append(f"{ttag}: CONFLITTO_FONTI richiede almeno due fonti documentali distinte ed esaminate in conflict_sources")
-            elif conf is not None:
-                errors.append(f"{ttag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
+            _src_ok, unex = sheet_rules.status_source(st, t.get("source"), ttag, errors, as_of)
+            doc_unexamined = doc_unexamined or unex
+            sheet_rules.check_conflict(st, t.get("conflict_sources"), val is not None, ttag, errors, as_of)
             if st in ("CONFLITTO_FONTI", "NON_VERIFICABILE"):
                 flagged = True
             if st in UNRESOLVED:

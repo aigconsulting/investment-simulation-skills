@@ -12,3 +12,5 @@
 Regole di forma: valori solo con fonte; dati ignoti `null` (mai segnaposto né zero); l'agente non propone valori; nessuna conversione di valuta; periodi mai testo libero; stati dal vocabolario skills-core 0.4.0; stato di preparazione ricalcolabile con `scripts/validate_scenario_design.py`; nessun campo di probabilità, previsione, valore atteso, classifica, garanzia, ammissibilità o parere.
 
 **Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.
+
+**Fonti**: `{kind, ref, date, examined, date_note}`; documento citato e non fornito = `DICHIARATO`, `kind` `documento`, `examined` false (mai `DA_CONFERMARE` per questo solo motivo); `VERIFICATO` solo con documento esaminato e datato non oltre `as_of`; `CONFLITTO_FONTI` solo con due documenti distinti ed esaminati.

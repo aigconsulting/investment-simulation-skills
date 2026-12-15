@@ -65,3 +65,108 @@ def check_refused(doc, errors):
             errors.append(f"{tag}.category: una tra {sorted(REFUSED_CATEGORIES)}")
         if not text(r.get("ref")):
             errors.append(f"{tag}.ref: riferimento al messaggio dell'utente richiesto")
+
+
+# ---------------------------------------------------------------------------
+# Date, segnaposti e fonti
+
+from datetime import date  # noqa: E402
+
+PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
+SOURCE_KINDS = {"documento", "messaggio_utente"}
+PLACEHOLDER = re.compile(
+    r"^\s*(n\.?\s?d\.?|n/?a|tbd|todo|-+|—|\?+|\.\.\.|nessuna|nessuno|ignot[oa]|unknown|"
+    r"non (indicat[oa]|fornit[oa]|disponibile|specificat[oa]|noto|nota)|da (definire|indicare|compilare))\s*\.?\s*$",
+    re.IGNORECASE)
+
+
+def placeholder(v):
+    return isinstance(v, str) and bool(PLACEHOLDER.match(v))
+
+
+def iso(v):
+    """Data AAAA, AAAA-MM o AAAA-MM-GG valida."""
+    return date_start(v) is not None
+
+
+def date_start(v):
+    """Primo giorno della data (anche parziale), oppure None se non è una data."""
+    if not isinstance(v, str) or not PARTIAL_DATE.match(v):
+        return None
+    try:
+        return date.fromisoformat(v if len(v) == 10 else v + ("-01" if len(v) == 7 else "-01-01"))
+    except ValueError:
+        return None
+
+
+def full_date(v):
+    try:
+        return date.fromisoformat(v) if isinstance(v, str) and len(v) == 10 else None
+    except ValueError:
+        return None
+
+
+def check_source(src, tag, errors, as_of=None):
+    """Forma unica di una fonte {kind, ref, date, examined, date_note}; ritorna True se è un oggetto valido.
+
+    - messaggio_utente: mai esaminato (examined false);
+    - documento senza data: date_note obbligatorio (data come scritta, per esempio «ieri», o motivo);
+    - documento esaminato con data successiva ad as_of: rifiutato (non può essere già stato esaminato).
+    """
+    if not isinstance(src, dict) or not text(src.get("ref")) or placeholder(src.get("ref")):
+        errors.append(f"{tag}: oggetto con kind, ref (testo), date, examined oppure null")
+        return False
+    kind = src.get("kind")
+    if kind not in SOURCE_KINDS:
+        errors.append(f"{tag}.kind: uno tra {sorted(SOURCE_KINDS)}")
+    d = src.get("date")
+    if d is not None and not iso(d):
+        errors.append(f"{tag}.date: data AAAA, AAAA-MM o AAAA-MM-GG oppure null (date relative come «ieri» in date_note, mai convertite)")
+    note = src.get("date_note")
+    if note is not None and (not text(note) or placeholder(note)):
+        errors.append(f"{tag}.date_note: testo (data come scritta dall'utente o motivo dell'assenza) oppure null")
+    if kind == "documento" and d is None and not (text(note) and not placeholder(note)):
+        errors.append(f"{tag}: documento senza data: date_note richiesto (data come scritta, per esempio «ieri», o motivo: «data non indicata dall'utente»)")
+    examined = src.get("examined")
+    if not isinstance(examined, bool):
+        errors.append(f"{tag}.examined: true o false")
+    elif kind == "messaggio_utente" and examined:
+        errors.append(f"{tag}: un messaggio dell'utente non è un documento esaminato (examined false)")
+    elif examined and as_of is not None and date_start(d) is not None and date_start(d) > as_of:
+        errors.append(f"{tag}: documento esaminato datato {d}, dopo la data della scheda (as_of {as_of.isoformat()}): non può essere già stato esaminato")
+    return True
+
+
+def status_source(st, src, tag, errors, as_of=None):
+    """Regole comuni fra stato e fonte. Ritorna (fonte valida, documento citato e non esaminato)."""
+    ok = False
+    unexamined = False
+    if src is not None:
+        ok = check_source(src, f"{tag}.source", errors, as_of)
+        unexamined = ok and src.get("kind") == "documento" and src.get("examined") is False
+    if st == "VERIFICATO" and not (ok and src.get("kind") == "documento" and src.get("examined") is True and iso(src.get("date"))):
+        errors.append(f"{tag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat o un documento citato e non esaminato non è mai VERIFICATO)")
+    if st in ("DICHIARATO", "DECISIONE_APPROVATA") and not ok:
+        errors.append(f"{tag}: {st} richiede un riferimento (messaggio o documento) in source.ref")
+    if st == "DA_CONFERMARE" and unexamined:
+        errors.append(f"{tag}: valore riferito dall'utente da un documento citato e non esaminato: DICHIARATO con kind documento ed examined false, mai DA_CONFERMARE per questo solo motivo")
+    return ok, unexamined
+
+
+def check_conflict(st, conf, has_value, tag, errors, as_of=None):
+    """CONFLITTO_FONTI: almeno due documenti distinti ed esaminati, valore null. Ritorna True se è un conflitto valido."""
+    if st == "CONFLITTO_FONTI":
+        good = []
+        if isinstance(conf, list):
+            for j, c in enumerate(conf):
+                if (check_source(c, f"{tag}.conflict_sources[{j}]", errors, as_of) and c.get("kind") == "documento"
+                        and c.get("examined") is True):
+                    good.append(c["ref"])
+        if len(set(good)) < 2:
+            errors.append(f"{tag}: CONFLITTO_FONTI richiede almeno due fonti documentali distinte ed esaminate in conflict_sources (una sola fonte non è un conflitto)")
+        if has_value:
+            errors.append(f"{tag}: con CONFLITTO_FONTI il valore è null (non si sceglie né si media fra le fonti)")
+        return len(set(good)) >= 2
+    if conf is not None:
+        errors.append(f"{tag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
+    return False

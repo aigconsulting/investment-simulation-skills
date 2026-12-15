@@ -99,21 +99,12 @@ def _status(obj, tag, errors):
     return st
 
 
-def _check_source(obj, tag, errors):
-    src = obj.get("source")
-    status = obj.get("status")
-    if src is not None:
-        if not isinstance(src, dict) or not _text(src.get("ref")):
-            errors.append(f"{tag}.source: oggetto con ref oppure null")
-            return
-        if src.get("date") is not None and not _iso(src.get("date")):
-            errors.append(f"{tag}.source.date: data AAAA, AAAA-MM o AAAA-MM-GG oppure null")
-        if not isinstance(src.get("examined"), bool):
-            errors.append(f"{tag}.source.examined: true o false")
-    if status == "VERIFICATO" and not (isinstance(src, dict) and src.get("examined") is True and _iso(src.get("date"))):
-        errors.append(f"{tag}: VERIFICATO richiede fonte esaminata e datata")
-    if status == "DICHIARATO" and not (isinstance(src, dict) and _text(src.get("ref"))):
-        errors.append(f"{tag}: DICHIARATO richiede un riferimento alla fonte")
+def _check_source(obj, tag, errors, as_of=None, has_value=False):
+    """Fonte nella forma comune (sheet_rules) e conflitto; ritorna (documento non esaminato, conflitto valido)."""
+    st = obj.get("status")
+    _ok, unexamined = sheet_rules.status_source(st, obj.get("source"), tag, errors, as_of)
+    conflict = sheet_rules.check_conflict(st, obj.get("conflict_sources"), has_value, tag, errors, as_of)
+    return unexamined, conflict
 
 
 def _values(obj, tag, horizon, errors, allow_partial=False):
@@ -133,8 +124,8 @@ def _values(obj, tag, horizon, errors, allow_partial=False):
         obj["_partial_len"] = len(vals)
         return None
     if vals is None:
-        if st != "MANCANTE":
-            errors.append(f"{tag}: valori null richiedono stato MANCANTE (un flusso ignoto non è zero né un segnaposto)")
+        if st not in ("MANCANTE", "CONFLITTO_FONTI"):
+            errors.append(f"{tag}: valori null richiedono stato MANCANTE o CONFLITTO_FONTI (un flusso ignoto non è zero né un segnaposto)")
         return None
     if not isinstance(vals, list) or not vals or not all(_num(x) for x in vals):
         errors.append(f"{tag}.values: elenco di numeri finiti oppure null (un flusso ignoto non è zero né null interno)")
@@ -177,6 +168,7 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: testo (incluso/escluso/valore) oppure null se ignoto")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
 
     if doc.get("analysis_type") != "deterministica":
         errors.append("analysis_type: deve essere 'deterministica' (nessuna analisi probabilistica in questa scheda)")
@@ -198,7 +190,7 @@ def validate(doc):
         base_vals = _values(base, "base_flows", horizon, errors)
         if base_vals is not None and (unit is None or horizon is None) and RANK.get(base_status, 0) > RANK["DA_CONFERMARE"]:
             errors.append("base_flows: periodo o orizzonte non dichiarati dall'utente: stato DA_CONFERMARE (o IPOTESI), non " + str(base_status))
-        _check_source(base, "base_flows", errors)
+        _check_source(base, "base_flows", errors, as_of, has_value=base.get("values") is not None)
 
     # tasso
     dr = doc.get("discount_rate")
@@ -221,8 +213,8 @@ def validate(doc):
                 errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
             if rate_status in ("MANCANTE", "NON_APPLICABILE"):
                 errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif rate_status != "MANCANTE" and not (rate_status == "DA_CONFERMARE" and dr.get("declared_rate_percent") is not None):
-            errors.append("discount_rate: value null richiede stato MANCANTE (DA_CONFERMARE solo con il tasso dichiarato registrato in declared_rate_percent)")
+        elif rate_status not in ("MANCANTE", "CONFLITTO_FONTI") and not (rate_status == "DA_CONFERMARE" and dr.get("declared_rate_percent") is not None):
+            errors.append("discount_rate: value null richiede stato MANCANTE o CONFLITTO_FONTI (DA_CONFERMARE solo con il tasso dichiarato registrato in declared_rate_percent)")
         decl_rate = dr.get("declared_rate_percent")
         if decl_rate is not None:
             if rate is not None:
@@ -244,7 +236,7 @@ def validate(doc):
             errors.append("discount_rate.declared_period: senza declared_rate_percent non ha senso")
         if rate is None and rate_status == "DA_CONFERMARE" and decl_rate is None:
             errors.append("discount_rate: DA_CONFERMARE con value null richiede declared_rate_percent")
-        _check_source(dr, "discount_rate", errors)
+        _check_source(dr, "discount_rate", errors, as_of, has_value=rate is not None)
 
     # alternative
     alts = doc.get("alternatives")
@@ -279,7 +271,7 @@ def validate(doc):
         plen = a.pop("_partial_len", None)
         if plen is not None and base_vals is not None and plen != len(base_vals):
             errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {plen}")
-        _check_source(a, tag, errors)
+        _check_source(a, tag, errors, as_of, has_value=a.get("values") is not None)
         if vals is not None and base_vals is not None and len(vals) != len(base_vals):
             errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {len(vals)}")
             vals = None

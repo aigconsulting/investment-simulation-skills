@@ -70,21 +70,12 @@ def _walk(node, path, errors):
     sheet_rules.walk(node, path, errors, FORBIDDEN_KEYS, "nessun rendimento garantito, ammissibilità, merito creditizio o classifica")
 
 
-def _check_source(obj, tag, errors):
-    src = obj.get("source")
-    status = obj.get("status")
-    if src is not None:
-        if not isinstance(src, dict) or not _text(src.get("ref")):
-            errors.append(f"{tag}.source: oggetto con ref oppure null")
-            return
-        if src.get("date") is not None and not _iso(src.get("date")):
-            errors.append(f"{tag}.source.date: data AAAA, AAAA-MM o AAAA-MM-GG oppure null")
-        if not isinstance(src.get("examined"), bool):
-            errors.append(f"{tag}.source.examined: true o false")
-    if status == "VERIFICATO" and not (isinstance(src, dict) and src.get("examined") is True and _iso(src.get("date"))):
-        errors.append(f"{tag}: VERIFICATO richiede fonte esaminata e datata")
-    if status == "DICHIARATO" and not (isinstance(src, dict) and _text(src.get("ref"))):
-        errors.append(f"{tag}: DICHIARATO richiede un riferimento alla fonte")
+def _check_source(obj, tag, errors, as_of=None, has_value=False):
+    """Fonte nella forma comune (sheet_rules) e conflitto; ritorna (documento non esaminato, conflitto valido)."""
+    st = obj.get("status")
+    _ok, unexamined = sheet_rules.status_source(st, obj.get("source"), tag, errors, as_of)
+    conflict = sheet_rules.check_conflict(st, obj.get("conflict_sources"), has_value, tag, errors, as_of)
+    return unexamined, conflict
 
 
 def validate(doc):
@@ -118,6 +109,7 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: testo (incluso/escluso/valore) oppure null se ignoto")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
 
     outcome = doc.get("outcome")
     if outcome not in OUTCOMES:
@@ -154,9 +146,9 @@ def validate(doc):
                 errors.append(f"flows.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(values)}")
             if flows_status in ("MANCANTE", "NON_APPLICABILE"):
                 errors.append("flows: con valori presenti lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif flows_status != "MANCANTE" and not partial:
-            errors.append("flows: valori null richiedono stato MANCANTE")
-        _check_source(flows, "flows", errors)
+        elif flows_status not in ("MANCANTE", "CONFLITTO_FONTI") and not partial:
+            errors.append("flows: valori null richiedono stato MANCANTE (o CONFLITTO_FONTI con le fonti in conflict_sources)")
+        _check_source(flows, "flows", errors, as_of, has_value=flows.get("values") is not None)
 
     # tasso
     dr = doc.get("discount_rate")
@@ -179,9 +171,9 @@ def validate(doc):
                 errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
             if rate_status in ("MANCANTE", "NON_APPLICABILE"):
                 errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif rate_status != "MANCANTE":
-            errors.append("discount_rate: value null richiede stato MANCANTE")
-        _check_source(dr, "discount_rate", errors)
+        elif rate_status not in ("MANCANTE", "CONFLITTO_FONTI"):
+            errors.append("discount_rate: value null richiede stato MANCANTE (o CONFLITTO_FONTI con le fonti in conflict_sources)")
+        _check_source(dr, "discount_rate", errors, as_of, has_value=rate is not None)
 
     results = doc.get("results")
     if values is None:

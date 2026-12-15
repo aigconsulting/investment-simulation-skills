@@ -162,6 +162,7 @@ def validate(doc):
     _opt_text(ctx, "decision_question", "context", errors, merit=False)
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
 
     if doc.get("analysis_type") != "scheda_supporto_decisione":
         errors.append("analysis_type: deve essere 'scheda_supporto_decisione'")
@@ -201,13 +202,11 @@ def validate(doc):
         elif st not in CRITERION_STATUSES:
             errors.append(f"{tag}.status: un criterio è DICHIARATO o DECISIONE_APPROVATA dall'utente, oppure PROPOSTA o DA_CONFERMARE (mai {st})")
         src = c.get("source")
-        src_ok = False
-        if src is not None:
-            src_ok = _check_source(src, f"{tag}.source", errors)
-            track_source(src)
+        src_ok, unex = sheet_rules.status_source(st, src, tag, errors, as_of)
+        track_source(src if unex else None)
         if st in USER_CRITERIA:
             if not src_ok:
-                errors.append(f"{tag}: {st} richiede un riferimento (messaggio o data) in source.ref")
+                pass
             elif st == "DECISIONE_APPROVATA" and not _iso(src.get("date")):
                 errors.append(f"{tag}: DECISIONE_APPROVATA richiede un riferimento datato")
             if isinstance(c.get("id"), str) and _text(c.get("id")):
@@ -286,28 +285,12 @@ def validate(doc):
         if st in ("MANCANTE", "NON_APPLICABILE", "CONFLITTO_FONTI") and content:
             errors.append(f"{tag}: con stato {st} value e text sono null (un dato ignoto non è zero né un testo presunto)")
         src = e.get("source")
-        src_ok = False
-        if src is not None:
-            src_ok = _check_source(src, f"{tag}.source", errors)
-            track_source(src)
-        if st == "VERIFICATO" and not (src_ok and src.get("kind") == "documento" and src.get("examined") is True and _iso(src.get("date"))):
-            errors.append(f"{tag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat non è mai VERIFICATO)")
-        if st in ("DICHIARATO", "DECISIONE_APPROVATA") and not src_ok:
-            errors.append(f"{tag}: {st} richiede un riferimento (messaggio o data) in source.ref")
+        src_ok, unex = sheet_rules.status_source(st, src, tag, errors, as_of)
+        track_source(src if unex else None)
         if content and not src_ok and st in SOLID:
             errors.append(f"{tag}: un valore o testo solido richiede una fonte")
-        conf = e.get("conflict_sources")
-        if st == "CONFLITTO_FONTI":
-            good = []
-            if isinstance(conf, list):
-                for j, c in enumerate(conf):
-                    if _check_source(c, f"{tag}.conflict_sources[{j}]", errors) and c.get("kind") == "documento" and c.get("examined") is True:
-                        good.append(c["ref"])
-            if len(set(good)) < 2:
-                errors.append(f"{tag}: CONFLITTO_FONTI richiede almeno due fonti documentali distinte ed esaminate in conflict_sources")
+        if sheet_rules.check_conflict(st, e.get("conflict_sources"), content, tag, errors, as_of) or st == "CONFLITTO_FONTI":
             flagged = True
-        elif conf is not None:
-            errors.append(f"{tag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
         if st == "NON_VERIFICABILE":
             flagged = True
 
@@ -349,7 +332,7 @@ def validate(doc):
         errors.append("decision.status: solo DECISIONE_APPROVATA (dichiarata dall'utente con riferimento) oppure MANCANTE; la skill non propone né sceglie")
     elif dst == "DECISIONE_APPROVATA":
         csrc = decision.get("source")
-        if not _check_source(csrc, "decision.source", errors):
+        if not sheet_rules.check_source(csrc, "decision.source", errors, as_of):
             errors.append("decision: DECISIONE_APPROVATA richiede un riferimento (messaggio o documento) in source")
         elif not _iso(csrc.get("date")):
             errors.append("decision.source.date: DECISIONE_APPROVATA richiede un riferimento datato")

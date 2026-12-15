@@ -13,3 +13,5 @@
 Regole di forma: dati ignoti `null` (mai segnaposto né zero); pesi e soglie mai imposti; cifre solo nei campi numerici; riferimenti a id esistenti; stati dal vocabolario skills-core 0.4.0; copertura ricalcolabile con `scripts/validate_decision_support.py`; nessun campo di punteggio, classifica, raccomandazione, parere, garanzia, ammissibilità o merito creditizio.
 
 **Richieste rifiutate** (garanzie, giudizi, «migliore», ammissibilità, …): solo in `refused_requests` (`{request, category, ref}`), escluse dalla scansione dei divieti; mai in `outcome_reason`, note o descrizioni.
+
+**Fonti**: `{kind, ref, date, examined, date_note}`; documento citato e non fornito = `DICHIARATO`, `kind` `documento`, `examined` false (mai `DA_CONFERMARE` per questo solo motivo); `VERIFICATO` solo con documento esaminato e datato non oltre `as_of`; `CONFLITTO_FONTI` solo con due documenti distinti ed esaminati.

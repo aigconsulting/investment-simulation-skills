@@ -210,7 +210,7 @@ class ValidateCost(unittest.TestCase):
         c["conflict_sources"] = [DOC_SRC, dict(DOC_SRC, ref="Contratto di manutenzione del 2026-01-15", date="2026-01-15")]
         self.assertEqual(validate(a), [])
         c["amount"] = 1500
-        self.bad(a, "l'importo è null")
+        self.bad(a, "il valore è null")
         a = sample(); item(a, "C4")["conflict_sources"] = [DOC_SRC]
         self.bad(a, "ammesso solo con stato CONFLITTO_FONTI")
 

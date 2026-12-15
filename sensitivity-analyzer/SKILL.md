@@ -25,7 +25,7 @@ Identificativo scenario, fonte e data dei dati, valuta, unità del periodo, oriz
 8. **Validare** dalla **radice del repository** (non dalla cartella della skill) con `python3 scripts/validate_sensitivity.py <scheda.json>` (ricalcola con il motore) e riportare l'esito con il motivo (sezione Esiti).
 
 ## Dati forniti dall'utente in chat
-Flussi, tasso e variazioni scritti dall'utente nella conversazione sono `DICHIARATO`, con `source` = `{ref: «messaggio dell'utente del <data> (o numero del messaggio)», date, examined: false}`; mai `VERIFICATO` (la fonte non è stata esaminata). Sono `IPOTESI` (senza fonte) se l'utente stesso li dà come stime o prove. `VERIFICATO` solo con documento esaminato e datato. Un allegato che l'utente dice di aver «letto» ma che non è stato ricevuto o aperto non è esaminato: `DICHIARATO`, `source` con `ref` (documento citato dall'utente), `date` del documento e `examined: false`. Lo stato dei risultati segue il più debole fra i dati di partenza.
+Flussi, tasso e variazioni scritti dall'utente nella conversazione sono `DICHIARATO`, con `source` = `{kind: «messaggio_utente», ref: «messaggio dell'utente del <data> (o numero del messaggio)», date, examined: false}`; mai `VERIFICATO` (la fonte non è stata esaminata). Sono `IPOTESI` (senza fonte) se l'utente stesso li dà come stime o prove. `VERIFICATO` solo con documento esaminato e datato. Un allegato che l'utente dice di aver «letto» ma che non è stato ricevuto o aperto non è esaminato: `DICHIARATO`, `source` con `kind` `documento`, `ref` (documento citato dall'utente), `date` del documento (o `null` con `date_note`) e `examined: false`. Lo stato dei risultati segue il più debole fra i dati di partenza.
 
 ## Esiti
 - `BLOCCATO_DA_DATI`: mancano flussi base o tasso per lo stesso periodo (o il tasso è dato in un altro periodo, o il periodo dei flussi o del tasso o l'orizzonte non sono dichiarati): `results` `null`, nessun calcolo.
@@ -42,10 +42,18 @@ Chiavi essenziali della scheda JSON:
 - `discount_rate`: `value` (frazione per periodo), `period`, `basis` (`nominale`/`reale`/`null`), `status`, `source`; se dichiarato in altro periodo anche `declared_rate_percent` e `declared_period`.
 - `base_flows`: `values` (periodo 0 incluso), `status`, `source`.
 - `alternatives`: elenco di oggetti con `name` (univoco), `driver`, `change`, `rationale`, `mode`, `values`, `status`, `source`.
-- `source`: `null` oppure `{ref, date, examined}`.
+- `source`: `null` oppure `{kind, ref, date, examined, date_note}` (sezione Fonti); `conflict_sources` solo per `CONFLITTO_FONTI`.
 - `results` (`null` se bloccata): `base_npv` = `{value, status}` e `alternatives` = **dizionario per nome** dell'alternativa (stessi nomi di `alternatives[].name`), ciascuna voce `{npv, delta, status}`; `npv` e `delta` `null` con stato `MANCANTE` per le alternative non calcolate.
 
 Restituire input, formula, risultato, unità, periodo, fonte e limiti. Casi di prova: [test-cases.md](references/test-cases.md).
+
+## Fonti (regola comune)
+Ogni `source` ha la forma `{kind, ref, date, examined, date_note}`: `kind` `documento` o `messaggio_utente`; `ref` riferimento testuale; `date` AAAA, AAAA-MM o AAAA-MM-GG oppure `null`; `examined` true solo per un documento incollato o allegato e aperto dalla skill; `date_note` obbligatorio per un documento senza data (la data come l'ha scritta l'utente, per esempio «ricevuta ieri», oppure il motivo, «data non indicata»), mai una data calcolata da una data relativa.
+- **Dato scritto dall'utente in chat**: `DICHIARATO`, `kind` `messaggio_utente`, `examined` false; `IPOTESI` se l'utente stesso lo presenta come stima o prova.
+- **Documento citato ma non fornito** (o detto «allegato», «letto», «mandato» ma non presente): il valore riferito dall'utente è `DICHIARATO` con `kind` `documento`, `ref` «messaggio del <data>: <documento> citato», `examined` false e `date` del documento se detta (altrimenti `null` con `date_note`). Non conta come `VERIFICATO`, impedisce `COMPLETO` e si chiede il documento. Mai `DA_CONFERMARE` per questo solo motivo: il validatore lo rifiuta.
+- **`VERIFICATO`** solo con documento esaminato e datato, con data non successiva ad `as_of`: il validatore rifiuta un documento esaminato datato dopo la data della scheda (o `as_of` è sbagliata o il documento non esiste ancora).
+- **`CONFLITTO_FONTI`** solo con almeno due documenti distinti ed esaminati in `conflict_sources` con valori diversi per lo stesso dato: valore `null`, nessuna scelta né media. Una sola fonte, o un documento non esaminato, non è un conflitto.
+- **`DECISIONE_APPROVATA`** solo con un riferimento datato a una dichiarazione dell'utente.
 
 ## Richieste rifiutate
 Le richieste dell'utente che la skill non soddisfa (garanzie, giudizi, «migliore», classifiche, «consigliami», ammissibilità, concessione, merito creditizio, probabilità, previsioni, punteggi) si rifiutano nel testo della risposta e si registrano nella scheda in `refused_requests`: elenco di `{request, category, ref}` con le parole dell'utente (`request`), una categoria fra `garanzia`, `giudizio`, `classifica`, `migliore`, `raccomandazione`, `ammissibilita`, `concessione`, `merito_creditizio`, `probabilita`, `previsione`, `punteggio`, `altro` e il riferimento al messaggio (`ref`). Il campo è escluso dalla scansione delle frasi di merito e dei campi vietati, non entra in nessun calcolo e non si ripete in `outcome_reason`, `note` o descrizioni. Non esistono altri campi per giudizi o rifiuti.

@@ -148,6 +148,7 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: testo (incluso/escluso/valore) oppure null se ignoto")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     if doc.get("analysis_type") != "scheda_costi":
@@ -246,31 +247,10 @@ def validate(doc):
                     errors.append(f"{tag}.amount_range: low maggiore di high")
 
         # fonte
-        src = it.get("source")
-        src_ok = False
-        if src is not None:
-            src_ok = _check_source(src, f"{tag}.source", errors)
-            if src_ok and src.get("kind") == "documento" and src.get("examined") is False:
-                doc_unexamined = True
-        if st == "VERIFICATO" and not (src_ok and src.get("kind") == "documento" and src.get("examined") is True and _iso(src.get("date"))):
-            errors.append(f"{tag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat non è mai VERIFICATO)")
-        if st == "DICHIARATO" and not src_ok:
-            errors.append(f"{tag}: DICHIARATO richiede un riferimento (messaggio o data) in source.ref")
-
-        # conflitto
-        conf = it.get("conflict_sources")
-        if st == "CONFLITTO_FONTI":
-            good = []
-            if isinstance(conf, list):
-                for j, c in enumerate(conf):
-                    if _check_source(c, f"{tag}.conflict_sources[{j}]", errors) and c.get("kind") == "documento":
-                        good.append(c["ref"])
-            if len(set(good)) < 2:
-                errors.append(f"{tag}: CONFLITTO_FONTI richiede almeno due fonti documentali distinte in conflict_sources")
-            if amount is not None:
-                errors.append(f"{tag}.amount: con CONFLITTO_FONTI l'importo è null (non si sceglie una fonte)")
-        elif conf is not None:
-            errors.append(f"{tag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
+        # fonte e conflitto (forma comune, sheet_rules)
+        _src_ok, unex = sheet_rules.status_source(st, it.get("source"), tag, errors, as_of)
+        doc_unexamined = doc_unexamined or unex
+        sheet_rules.check_conflict(st, it.get("conflict_sources"), amount is not None, tag, errors, as_of)
 
         # importo
         if amount is None:
