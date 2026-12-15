@@ -164,8 +164,15 @@ class ValidateFinancing(unittest.TestCase):
     def test_result_status_not_better_than_terms(self):
         a = sample(); a["results"]["by_scenario"][1]["status"] = "DICHIARATO"
         self.bad(a, "migliore del più debole")
+        # garanzia richiesta MANCANTE e contributo IPOTESI sono informativi (mai usati nel calcolo): non limitano lo stato
         a = sample(); a["results"]["by_scenario"][3]["status"] = "DICHIARATO"
-        self.bad(a, "al massimo DA_CONFERMARE")
+        self.assertEqual(validate(a), [])
+        # una condizione usata nel calcolo ancora da confermare lo limita
+        a = sample(); scn(a, "S4")["terms"]["periodic_rate"]["status"] = "DA_CONFERMARE"
+        a["results"]["by_scenario"][3]["status"] = "DICHIARATO"
+        self.bad(a, "DICHIARATO migliore")
+        a["results"]["by_scenario"][3]["status"] = "DA_CONFERMARE"
+        self.assertEqual(validate(a), [])
         a = sample(); a["results"]["by_scenario"][0]["status"] = "VERIFICATO"
         self.bad(a, "migliore del più debole")
 
@@ -216,7 +223,10 @@ class ValidateFinancing(unittest.TestCase):
         self.bad(a, "un solo scenario")
         a = complete(); scn(a, "S3")["terms"]["installment"].update(status="IPOTESI", source=None)
         self.bad(a, "COMPLETO richiede condizioni usate nel calcolo solo")
+        # tema 5: una condizione non essenziale e non usata (garanzia richiesta) registrata MANCANTE non cambia l'esito
         a = complete(); scn(a, "S2")["terms"]["collateral"].update(value=None, status="MANCANTE", source=None)
+        self.assertEqual(validate(a), [])
+        a = complete(); scn(a, "S2")["terms"]["upfront_fee"].update(status="DA_CONFERMARE")
         self.bad(a, "COMPLETO incompatibile")
         a = complete(); a["context"]["perspective"] = None
         self.bad(a, "perimetro incompleto")

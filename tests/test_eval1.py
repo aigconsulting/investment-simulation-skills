@@ -96,5 +96,40 @@ class Eval1Fields(unittest.TestCase):
         self.assertEqual(errs_of("cash-flow-simulator", change), [])
 
 
+
+class Eval1Validators(unittest.TestCase):
+    """Tema 5: validatori troppo permissivi o troppo rigidi."""
+
+    def test_scenario_baseline_may_record_excluded_investment(self):
+        na = {"id": "H8", "scenario_id": "S0", "kind": "investimento", "name": "Investimento nello scenario senza intervento",
+              "value": None, "unit": None, "period": None, "essential": False, "status": "NON_APPLICABILE",
+              "source": copy.deepcopy(MSG), "note": "L'utente dichiara che senza intervento non c'è investimento"}
+
+        def change(d):
+            d["assumptions"].append(copy.deepcopy(na))
+            d["results"]["by_scenario"][0]["assumption_ids"].append("H8")
+        self.assertEqual(errs_of("investment-scenario-designer", change), [])
+
+        def with_value(d):
+            change(d)
+            d["assumptions"][-1].update(value=1000, unit="EUR", status="DICHIARATO")
+        self.assertTrue(any("nessun investimento nella baseline" in e for e in errs_of("investment-scenario-designer", with_value)))
+
+    def test_scenario_amount_in_unknown_currency_has_null_unit(self):
+        def change(d):
+            d["context"]["currency"] = None
+            del d["context"]["refs"]["currency"]
+            for a in d["assumptions"]:
+                if a["unit"] == "EUR":
+                    a["unit"] = None
+        errs = errs_of("investment-scenario-designer", change)
+        self.assertFalse(any(".unit" in e for e in errs), errs)
+
+    def test_at_most_three_questions(self):
+        for skill in ("investment-decision-support", "investment-scenario-designer"):
+            errs = errs_of(skill, lambda d: d.__setitem__("questions", ["Domanda uno?", "Domanda due?", "Domanda tre?", "Domanda quattro?"]))
+            self.assertTrue(any("al massimo 3 domande" in e for e in errs), skill)
+
+
 if __name__ == "__main__":
     unittest.main()

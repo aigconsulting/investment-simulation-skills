@@ -324,6 +324,8 @@ def validate(doc):
             errors.append(f"questions[{i}]: nessuna conclusione di merito, consiglio o garanzia")
     if (gaps or outcome in ("PARZIALE",) or outcome in BLOCKED) and not questions:
         errors.append("questions: con lacune o un esito non COMPLETO serve almeno una domanda per l'utente")
+    if len(questions) > 3:
+        errors.append("questions: al massimo 3 domande, solo sui dati aperti")
 
     # decisione
     decision = doc.get("decision")

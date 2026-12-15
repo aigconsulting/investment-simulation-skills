@@ -285,7 +285,9 @@ def validate(doc):
             sheet_rules.check_conflict(st, t.get("conflict_sources"), val is not None, ttag, errors, as_of)
             if st in ("CONFLITTO_FONTI", "NON_VERIFICABILE"):
                 flagged = True
-            if st in UNRESOLVED:
+            # contano solo le condizioni essenziali per il tipo o usate nel calcolo: una condizione informativa
+            # (garanzia richiesta, contributo, valore del bene) registrata MANCANTE non cambia l'esito
+            if st in UNRESOLVED and name not in INFO_ONLY and (name in ESSENTIAL.get(stype, ()) or name in TERMS - INFO_ONLY):
                 any_unresolved = True
 
         # calcolo (solo da condizioni note, usabili e nell'unità del periodo/valuta della scheda)
@@ -331,7 +333,7 @@ def validate(doc):
             continue
         ranks = [RANK[g(n)["status"]] for n in used]
         scen_partial = rec["total_nominal_outflows"] is None or any(
-            isinstance(t, dict) and t.get("status") in UNRESOLVED for t in terms.values())
+            isinstance(t, dict) and t.get("status") in UNRESOLVED for n, t in terms.items() if n not in INFO_ONLY)
         periods_t = g("periods") if g("periods") and usable(g("periods"), "periods") else None
         computed.append((sid, rec, min(ranks), all(g(n)["status"] in SOLID for n in used), periods_t["value"] if periods_t else None, scen_partial))
 

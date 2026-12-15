@@ -295,8 +295,8 @@ def validate(doc):
             errors.append(f"{tag}.kind: uno tra {sorted(KINDS)}")
         if not isinstance(a.get("essential"), bool):
             errors.append(f"{tag}.essential: true o false")
-        if kind in BASELINE_FORBIDDEN and kind_of.get(sid) == "baseline":
-            errors.append(f"{tag}: la baseline è lo scenario senza intervento: nessun {kind} nella baseline")
+        if kind in BASELINE_FORBIDDEN and kind_of.get(sid) == "baseline" and not (a.get("status") == "NON_APPLICABILE" and a.get("value") is None):
+            errors.append(f"{tag}: la baseline è lo scenario senza intervento: nessun {kind} nella baseline (solo NON_APPLICABILE con value null, per registrare che l'utente lo esclude)")
         u = a.get("unit")
         if u is not None and (not _text(u) or _placeholder(u) or sheet_rules.unit_placeholder(u)):
             errors.append(f"{tag}.unit: testo oppure null (non un segnaposto come «valuta non indicata»: un importo in valuta ignota ha unit null)")
@@ -366,6 +366,8 @@ def validate(doc):
             errors.append(f"questions[{i}]: nessuna conclusione di merito, probabilità o garanzia")
     if outcome in OUTCOMES and outcome != "COMPLETO" and not questions:
         errors.append("questions: con un esito non COMPLETO serve almeno una domanda per l'utente")
+    if len(questions) > 3:
+        errors.append("questions: al massimo 3 domande, solo sui dati aperti")
 
     # calcolo: stato di preparazione
     # stato di preparazione col motore (operazione readiness)
