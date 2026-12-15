@@ -330,18 +330,17 @@ def validate(doc):
         used = []
         if stype in ("credito", "finanza_agevolata") and all(g(n) and usable(g(n), n) for n in ("principal", "periodic_rate", "periods")):
             if g("principal")["value"] > 0:
-                rows = investment.loan_schedule(g("principal")["value"], g("periodic_rate")["value"], g("periods")["value"])
+                summ = investment.loan_summary(g("principal")["value"], g("periodic_rate")["value"], g("periods")["value"])
                 fee = resolved("upfront_fee")
-                repaid = math.fsum(r["payment"] for r in rows)
-                rec = {"method": "loan_schedule", "installment": rows[0]["payment"],
-                       "total_interest": math.fsum(r["interest"] for r in rows),
-                       "total_nominal_outflows": None if fee is None else repaid + fee}
+                rec = {"method": "loan_schedule", "installment": summ["installment"],
+                       "total_interest": summ["total_interest"],
+                       "total_nominal_outflows": None if fee is None else investment.sum_nominal([summ["total_payments"], fee])}
                 used = [n for n in ("principal", "periodic_rate", "periods") ] + (["upfront_fee"] if fee is not None and g("upfront_fee") and usable(g("upfront_fee"), "upfront_fee") else [])
         elif stype == "leasing" and all(g(n) and usable(g(n), n) for n in ("installment", "periods")):
             parts = [resolved(n) for n in ("advance_payment", "redemption", "upfront_fee")]
             n_per = g("periods")["value"]
             rec = {"method": "pagamenti_espliciti", "installment": g("installment")["value"], "total_interest": None,
-                   "total_nominal_outflows": None if any(p is None for p in parts) else math.fsum(parts) + g("installment")["value"] * n_per}
+                   "total_nominal_outflows": None if any(p is None for p in parts) else investment.sum_nominal(parts + [g("installment")["value"]] * n_per)}
             used = ["installment", "periods"] + [n for n in ("advance_payment", "redemption", "upfront_fee") if g(n) and usable(g(n), n)]
         elif stype == "autofinanziamento" and g("principal") and usable(g("principal"), "principal"):
             rec = {"method": "fondi_propri", "installment": None, "total_interest": None,

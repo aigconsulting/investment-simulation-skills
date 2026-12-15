@@ -12,9 +12,13 @@ Ricalcola solo lo stato di preparazione degli scenari (ipotesi aperte, pronti o 
 """
 import json
 import math
+import os
 import re
 import sys
 from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import investment  # noqa: E402
 
 STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
@@ -374,12 +378,11 @@ def validate(doc):
         errors.append("questions: con un esito non COMPLETO serve almeno una domanda per l'utente")
 
     # calcolo: stato di preparazione
-    by_list = []
-    for sid in sids:
-        r = by_scn[sid]
-        by_list.append({"scenario_id": sid, "assumption_ids": r["ids"], "open_ids": r["open"], "hypothesis_ids": r["hyp"],
-                        "ready": bool(r["ids"]) and not r["open"]})
-    baseline_id = next((sid for sid in sids if kind_of.get(sid) == "baseline"), None)
+    # stato di preparazione col motore (operazione readiness)
+    ready_res = investment.readiness([{"id": sid, "kind": kind_of.get(sid)} for sid in sids],
+                                     [a for a in assumptions if isinstance(a, dict) and _text(a.get("id"))], cur)
+    by_list = ready_res["by_scenario"]
+    baseline_id = ready_res["baseline_id"]
     partial = bool(any_open or constraints_open or any(not e["ready"] for e in by_list) or baseline_id is None or len(sids) < 2)
     computable = bool(sids) and bool(aids)
 

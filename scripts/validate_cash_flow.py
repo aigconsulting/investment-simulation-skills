@@ -380,11 +380,11 @@ def validate(doc):
 
     # ricalcolo per periodo
     periods = list(range(0, horizon + 1))
-    nets = {}
+    # netto per periodo col motore (net_by_period): None nei periodi senza flussi sommati, mai 0
+    nets = {e["period"]: e["net"] for e in investment.net_by_period(
+        [{"period": pp, "amount": a} for (a, pp, _s) in summed.values() if pp <= horizon], horizon)}
     ranks = {}
     for p in periods:
-        vals = [a for (a, pp, _s) in summed.values() if pp == p]
-        nets[p] = math.fsum(vals) if vals else None
         rr = [RANK[s] for (_a, pp, s) in summed.values() if pp == p]
         ranks[p] = min(rr) if rr else None
     complete = {p: (nets[p] is not None and p not in missing_periods and not global_gap) for p in periods}
@@ -419,7 +419,7 @@ def validate(doc):
             if e.get("complete") is not complete[p]:
                 errors.append(f"{tag}.complete: ricalcolo = {complete[p]!r}")
 
-    total = math.fsum(a for (a, _p, _s) in summed.values())
+    total = investment.sum_nominal([a for (a, _p, _s) in summed.values()])
     r = results.get("total_net")
     if not isinstance(r, dict):
         errors.append("results.total_net: oggetto {value, status} richiesto")

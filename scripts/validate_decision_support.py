@@ -11,9 +11,13 @@ ammissibilità o merito creditizio; un confronto parziale non è mai COMPLETO.
 """
 import json
 import math
+import os
 import re
 import sys
 from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import investment  # noqa: E402
 
 STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
@@ -367,25 +371,12 @@ def validate(doc):
     # calcolo: copertura e unità
     n_decl = len(declared)
     computable = len(alt_ids) >= 2 and n_decl >= 1
-    coverage = []
-    uncovered_pairs = []
-    for aid in alt_ids:
-        cov, unc = [], []
-        for cid in declared:
-            ok = any(isinstance(e, dict) and e.get("alternative_id") == aid and e.get("criterion_id") == cid
-                     and (e.get("status") == "NON_APPLICABILE"
-                          or (e.get("status") in SOLID and (e.get("value") is not None or e.get("text") is not None)))
-                     for e in evidence)
-            (cov if ok else unc).append(cid)
-            if not ok:
-                uncovered_pairs.append((aid, cid))
-        coverage.append({"alternative_id": aid, "covered_criteria": cov, "uncovered_criteria": unc})
+    # copertura e unità col motore (operazione coverage)
+    cov_res = investment.coverage(alt_ids, declared, [e for e in evidence if isinstance(e, dict)])
+    coverage = cov_res["coverage"]
+    mismatch = cov_res["units_mismatch"]
+    uncovered_pairs = [(c["alternative_id"], cid) for c in coverage for cid in c["uncovered_criteria"]]
     n_covered = sum(len(c["covered_criteria"]) for c in coverage)
-    mismatch = []
-    for cid in declared:
-        units = {e.get("unit") for e in evidence if isinstance(e, dict) and e.get("criterion_id") == cid and _num(e.get("value")) and _text(e.get("unit"))}
-        if len(units) > 1:
-            mismatch.append(cid)
     unresolved_ev = [e["id"] for e in evidence if isinstance(e, dict) and e.get("status") in UNRESOLVED and _text(e.get("id"))]
     for eid in unresolved_ev:
         if eid not in gap_ev:

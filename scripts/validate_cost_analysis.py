@@ -13,9 +13,13 @@ ammissibilità, merito creditizio, parere o consulenza.
 """
 import json
 import math
+import os
 import re
 import sys
 from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import investment  # noqa: E402
 
 STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
@@ -327,8 +331,8 @@ def validate(doc):
         return errors
 
     def total(kinds):
-        vals = [a for (k, a, _s) in summed.values() if k in kinds]
-        return math.fsum(vals) if vals else None
+        # somma col motore (sum_nominal): None se nessuna voce, mai 0
+        return investment.sum_nominal([a for (k, a, _s) in summed.values() if k in kinds])
 
     def limit(kinds):
         ranks = [RANK[s] for (k, _a, s) in summed.values() if k in kinds]

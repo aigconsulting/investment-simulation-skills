@@ -12,6 +12,13 @@ Motore Python standard library. Tutti i flussi sono incrementali, nella stessa v
 | tco | costs, residual_value, discount_rate | Costi non negativi meno residuo finale; nominale e attualizzato |
 | loan_schedule | principal, periodic_rate, periods | Debito a rata costante, tasso non negativo, senza commissioni; ultima rata chiude residuo |
 | sensitivity_npv | base, alternatives, discount_rate | VAN e delta per alternative con medesimo numero di periodi |
+| sum_nominal | values | Somma nominale degli importi noti; `null` se l'elenco è vuoto (mai 0) |
+| net_by_period | flows (`[{period, amount}]` con segno), horizon | Netto per periodo 0..orizzonte; `null` nei periodi senza flussi |
+| loan_summary | principal, periodic_rate, periods | Rata, interessi totali e pagamenti totali di `loan_schedule` |
+| coverage | alternatives, criteria, evidence | Copertura alternativa-criterio (evidenza `VERIFICATO`/`DICHIARATO`/`DECISIONE_APPROVATA` con contenuto, o `NON_APPLICABILE`) e criteri con unità diverse; nessun punteggio |
+| readiness | scenarios, assumptions, currency | Ipotesi aperte, ipotesi di lavoro e scenario pronto o no; nessun giudizio |
+
+Ogni somma, netto o totale di una scheda si calcola con queste operazioni (mai a mano, con script propri o con un'operazione impropria come `tco` a tasso 0).
 
 Esempio input:
 ```json

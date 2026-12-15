@@ -1,4 +1,8 @@
-"""Deterministic periodic cash-flow metrics. No financial or eligibility assumptions."""
+"""Deterministic periodic cash-flow metrics and sheet aggregations. No financial or eligibility assumptions.
+
+Operazioni deterministiche usate dalle skill e dai validatori: nessun dato ignoto diventa zero
+(somme vuote = None), nessuna conversione di valuta o di tasso, nessun giudizio.
+"""
 import json
 import math
 import sys
@@ -151,9 +155,104 @@ def sensitivity_npv(base, alternatives, discount_rate):
     return {"base_npv": benchmark, "alternatives": result}
 
 
+def sum_nominal(values):
+    """Somma nominale degli importi noti; None se l'elenco è vuoto (mai 0 per assenza di dati)."""
+    if not isinstance(values, (list, tuple)):
+        raise ValueError("Sequence of amounts required")
+    f = [number(x) for x in values]
+    return finite_result(math.fsum(f)) if f else None
+
+
+def net_by_period(flows, horizon):
+    """Netto per periodo 0..horizon da flussi con segno: [{period, amount}]; None nei periodi senza flussi."""
+    if type(horizon) is not int or horizon < 0:
+        raise ValueError("Nonnegative integer horizon required")
+    if not isinstance(flows, (list, tuple)):
+        raise ValueError("Sequence of flows required")
+    by = {p: [] for p in range(horizon + 1)}
+    for item in flows:
+        if not isinstance(item, dict):
+            raise ValueError("Each flow needs period and amount")
+        p = item.get("period")
+        if type(p) is not int or p not in by:
+            raise ValueError("Flow period outside 0..horizon")
+        by[p].append(number(item.get("amount")))
+    return [{"period": p, "net": finite_result(math.fsum(v)) if v else None} for p, v in by.items()]
+
+
+def loan_summary(principal, periodic_rate, periods):
+    """Rata (prima), interessi totali e pagamenti totali di loan_schedule."""
+    rows = loan_schedule(principal, periodic_rate, periods)
+    return {"installment": rows[0]["payment"],
+            "total_interest": finite_result(math.fsum(r["interest"] for r in rows)),
+            "total_payments": finite_result(math.fsum(r["payment"] for r in rows))}
+
+
+SOLID_STATUSES = {"VERIFICATO", "DICHIARATO", "DECISIONE_APPROVATA"}
+OPEN_STATUSES = {"MANCANTE", "DA_CONFERMARE", "CONFLITTO_FONTI", "NON_VERIFICABILE", "PROPOSTA"}
+MONETARY_KINDS = {"prezzo", "costo", "beneficio", "investimento", "contributo"}
+
+
+def coverage(alternatives, criteria, evidence):
+    """Copertura di una scheda di decisione: per alternativa i criteri con evidenza solida o NON_APPLICABILE.
+
+    alternatives e criteria: identificativi nell'ordine della scheda; evidence: oggetti con alternative_id,
+    criterion_id, status, value, text, unit. Nessun punteggio né ordinamento.
+    """
+    if not all(isinstance(x, (list, tuple)) for x in (alternatives, criteria, evidence)):
+        raise ValueError("Sequences of alternatives, criteria and evidence required")
+    ev = [e for e in evidence if isinstance(e, dict)]
+
+    def covers(e, aid, cid):
+        if e.get("alternative_id") != aid or e.get("criterion_id") != cid:
+            return False
+        return e.get("status") == "NON_APPLICABILE" or (
+            e.get("status") in SOLID_STATUSES and (e.get("value") is not None or e.get("text") is not None))
+
+    rows = []
+    for aid in alternatives:
+        cov = [cid for cid in criteria if any(covers(e, aid, cid) for e in ev)]
+        rows.append({"alternative_id": aid, "covered_criteria": cov,
+                     "uncovered_criteria": [cid for cid in criteria if cid not in cov]})
+    mismatch = []
+    for cid in criteria:
+        units = {e.get("unit") for e in ev if e.get("criterion_id") == cid and isinstance(e.get("value"), (int, float))
+                 and not isinstance(e.get("value"), bool) and isinstance(e.get("unit"), str) and e["unit"].strip()}
+        if len(units) > 1:
+            mismatch.append(cid)
+    return {"coverage": rows, "units_mismatch": mismatch}
+
+
+def readiness(scenarios, assumptions, currency):
+    """Stato di preparazione degli scenari: ipotesi aperte, ipotesi di lavoro, pronto o no (nessun giudizio).
+
+    scenarios: [{id, kind}] nell'ordine della scheda; assumptions: [{id, scenario_id, kind, value, unit, status}];
+    currency: valuta della scheda o None. Aperta = stato non risolto o solo proposto, o importo in valuta diversa.
+    """
+    if not isinstance(scenarios, (list, tuple)) or not isinstance(assumptions, (list, tuple)):
+        raise ValueError("Sequences of scenarios and assumptions required")
+    by = {s["id"]: {"ids": [], "open": [], "hyp": []} for s in scenarios if isinstance(s, dict)}
+    for a in assumptions:
+        if not isinstance(a, dict) or a.get("scenario_id") not in by:
+            continue
+        rec = by[a["scenario_id"]]
+        mismatch = a.get("kind") in MONETARY_KINDS and a.get("value") is not None and (currency is None or a.get("unit") != currency)
+        rec["ids"].append(a.get("id"))
+        if a.get("status") in OPEN_STATUSES or mismatch:
+            rec["open"].append(a.get("id"))
+        if a.get("status") == "IPOTESI":
+            rec["hyp"].append(a.get("id"))
+    rows = [{"scenario_id": sid, "assumption_ids": r["ids"], "open_ids": r["open"], "hypothesis_ids": r["hyp"],
+             "ready": bool(r["ids"]) and not r["open"]} for sid, r in by.items()]
+    baseline = next((s["id"] for s in scenarios if isinstance(s, dict) and s.get("kind") == "baseline"), None)
+    return {"by_scenario": rows, "baseline_id": baseline}
+
+
 OPERATIONS = {"npv": npv, "cumulative": cumulative, "roi": roi, "payback": payback,
               "irr": irr, "tco": tco, "loan_schedule": loan_schedule,
-              "sensitivity_npv": sensitivity_npv}
+              "sensitivity_npv": sensitivity_npv, "sum_nominal": sum_nominal,
+              "net_by_period": net_by_period, "loan_summary": loan_summary,
+              "coverage": coverage, "readiness": readiness}
 
 
 def main():
