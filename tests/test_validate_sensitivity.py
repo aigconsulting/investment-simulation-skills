@@ -3,6 +3,8 @@ import json
 import pathlib
 import unittest
 
+from tests.complete_fixtures import complete_sensitivity, doc_source, msg
+
 from scripts.validate_sensitivity import validate
 from scripts import investment
 
@@ -33,8 +35,8 @@ class ValidateSensitivity(unittest.TestCase):
         a = sample(); a["results"]["base_npv"]["value"] += 1
         self.bad(a, "results.base_npv.value")
         for k in ("npv", "delta"):
-            a = sample(); a["results"]["alternatives"]["Ricavi -10%"][k] += 1
-            self.bad(a, f"[Ricavi -10%].{k}")
+            a = sample(); a["results"]["alternatives"]["Flussi netti -10%"][k] += 1
+            self.bad(a, f"[Flussi netti -10%].{k}")
 
     def test_flows_length_matches_horizon_and_base(self):
         a = sample(); a["context"]["horizon_periods"] = 4
@@ -59,7 +61,18 @@ class ValidateSensitivity(unittest.TestCase):
         a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
         a["outcome"] = "BLOCCATO_DA_FONTI"
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
+
+    def test_conflicting_base_flows_block_by_sources(self):
+        a = sample()
+        a["base_flows"] = {"values": None, "status": "CONFLITTO_FONTI", "source": None,
+                           "conflict_sources": [doc_source("piano A"), doc_source("piano B", "2026-02-20")]}
+        for alt in a["alternatives"]:
+            alt.update(values=None, status="MANCANTE", rule=None)
+        a["results"] = None; a["outcome"] = "BLOCCATO_DA_FONTI"
         self.assertEqual(validate(a), [])
+        a["discount_rate"] = {"value": None, "period": None, "basis": None, "status": "MANCANTE", "source": None}
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
 
     def test_null_requires_mancante(self):
         a = sample(); a["base_flows"] = {"values": None, "status": "IPOTESI", "source": None}
@@ -95,20 +108,20 @@ class ValidateSensitivity(unittest.TestCase):
     def test_result_status_not_better_than_inputs(self):
         a = sample(); a["results"]["base_npv"]["status"] = "VERIFICATO"
         self.bad(a, "migliore del più debole")
-        a = sample(); a["results"]["alternatives"]["Ricavi -10%"]["status"] = "DICHIARATO"
+        a = sample(); a["results"]["alternatives"]["Flussi netti -10%"]["status"] = "DICHIARATO"
         self.bad(a, "migliore del più debole")
 
     def test_verified_and_declared_need_sources(self):
         a = sample(); a["base_flows"]["status"] = "VERIFICATO"
-        self.bad(a, "VERIFICATO richiede fonte esaminata")
-        a["base_flows"]["source"] = {"ref": "bilancio", "date": "2026-01", "examined": False}
-        self.bad(a, "VERIFICATO richiede fonte esaminata")
+        self.bad(a, "VERIFICATO richiede un documento esaminato")
+        a["base_flows"]["source"] = {"kind": "documento", "ref": "bilancio", "date": "2026-01", "examined": False}
+        self.bad(a, "VERIFICATO richiede un documento esaminato")
         a = sample(); a["alternatives"][0]["status"] = "DICHIARATO"
         self.bad(a, "DICHIARATO richiede un riferimento")
-        a["alternatives"][0]["source"] = {"ref": "email utente", "date": None, "examined": False}
-        a["results"]["alternatives"]["Ricavi -10%"]["status"] = "DICHIARATO"
-        a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = {"ref": "x", "date": None, "examined": False}
-        a["discount_rate"]["status"] = "DICHIARATO"; a["discount_rate"]["source"] = {"ref": "x", "date": None, "examined": False}
+        a["alternatives"][0]["source"] = {"kind": "messaggio_utente", "ref": "email utente", "date": None, "examined": False}
+        a["results"]["alternatives"]["Flussi netti -10%"]["status"] = "DICHIARATO"
+        a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = {"kind": "messaggio_utente", "ref": "x", "date": None, "examined": False}
+        a["discount_rate"]["status"] = "DICHIARATO"; a["discount_rate"]["source"] = {"kind": "messaggio_utente", "ref": "x", "date": None, "examined": False}
         a["results"]["base_npv"]["status"] = "DICHIARATO"
         self.assertEqual(validate(a), [])
 
@@ -135,14 +148,14 @@ class ValidateSensitivity(unittest.TestCase):
         self.bad(a, "non presente in alternatives")
 
     def test_complete_needs_full_perimeter_and_alternatives(self):
-        a = sample(); a["outcome"] = "COMPLETO"
-        a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = {"ref": "messaggio utente 2026-03-01", "date": None, "examined": False}
-        a["results"]["base_npv"]["status"] = "IPOTESI"
+        _, a = complete_sensitivity()
         self.assertEqual(validate(a), [])
         a["context"]["declarations"]["taxes"] = None
         self.bad(a, "perimetro incompleto")
-        a = sample(); a["outcome"] = "COMPLETO"; a["alternatives"] = []; a["results"]["alternatives"] = {}
-        self.bad(a, "assenza di alternative")
+        _, a = complete_sensitivity(); a["alternatives"] = []; a["results"]["alternatives"] = {}
+        self.bad(a, "nessuna alternativa")
+        _, a = complete_sensitivity(); a["outcome"] = "PARZIALE"; a["outcome_reason"] = "prova"
+        self.bad(a, "l'esito è COMPLETO")
 
     def test_nulls_allowed_for_unknown_perimeter(self):
         a = sample(); a["context"]["perspective"] = None; a["context"]["baseline"] = None
@@ -157,18 +170,15 @@ class ValidateSensitivity(unittest.TestCase):
         a = sample(); a.pop("outcome_reason")
         self.bad(a, "outcome_reason")
 
-    def test_complete_not_allowed_when_everything_is_hypothesis(self):
+    def test_complete_not_allowed_with_hypotheses_or_declared_facts(self):
         a = sample(); a["outcome"] = "COMPLETO"
-        self.bad(a, "tutti IPOTESI")
+        self.bad(a, "flussi base IPOTESI")
         a["outcome"] = "PARZIALE"
         self.assertEqual(validate(a), [])
-        # basta un dato non IPOTESI (tasso dichiarato con riferimento) per ammettere COMPLETO
-        a["outcome"] = "COMPLETO"
-        a["discount_rate"]["status"] = "DICHIARATO"
-        a["discount_rate"]["source"] = {"ref": "messaggio utente 2026-03-01", "date": None, "examined": False}
-        for r in [a["results"]["base_npv"]] + list(a["results"]["alternatives"].values()):
-            r["status"] = "IPOTESI"
-        self.assertEqual(validate(a), [])
+        # flussi base scritti in chat: dato di fatto non verificato, PARZIALE
+        _, a = complete_sensitivity()
+        a["base_flows"]["status"] = "DICHIARATO"; a["base_flows"]["source"] = msg()
+        self.bad(a, "flussi base DICHIARATO (per COMPLETO serve VERIFICATO)")
 
     def test_partial_alternative_flows_allowed_only_if_missing_and_not_computed(self):
         a = sample()
@@ -197,7 +207,7 @@ class ValidateSensitivity(unittest.TestCase):
         a["context"]["period_unit"] = "mese"; a["context"]["horizon_periods"] = 3
         a["discount_rate"] = {"value": None, "period": None, "basis": None, "status": "MANCANTE",
                               "declared_rate_percent": 6, "declared_period": "anno",
-                              "source": {"ref": "messaggio utente 2026-12-10", "date": "2026-12-10", "examined": False}}
+                              "source": {"kind": "messaggio_utente", "ref": "messaggio utente 2026-12-10", "date": "2026-12-10", "examined": False}}
         a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
         # senza riferimento alla fonte: rifiutato
@@ -243,7 +253,7 @@ class ValidateSensitivity(unittest.TestCase):
         for drv in ("tasso", "Tasso di sconto", "discount_rate"):
             a = sample(); a["alternatives"][0]["driver"] = drv
             self.bad(a, "variazione del tasso non è supportata")
-        a = sample(); a["alternatives"][0]["driver"] = "tasso di crescita dei ricavi"
+        a = sample(); a["alternatives"][0]["driver"] = "tasso di utilizzo dell'impianto"
         self.assertEqual(validate(a), [])
 
     def _blocked_unknown_period(self):
@@ -252,7 +262,7 @@ class ValidateSensitivity(unittest.TestCase):
         a["base_flows"]["status"] = "DA_CONFERMARE"
         a["discount_rate"] = {"value": None, "period": None, "basis": None, "status": "DA_CONFERMARE",
                               "declared_rate_percent": 7, "declared_period": None,
-                              "source": {"ref": "messaggio utente 2026-12-10", "date": "2026-12-10", "examined": False}}
+                              "source": {"kind": "messaggio_utente", "ref": "messaggio utente 2026-12-10", "date": "2026-12-10", "examined": False}}
         a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
         return a
 
@@ -261,7 +271,7 @@ class ValidateSensitivity(unittest.TestCase):
         self.assertEqual(validate(a), [])
         # flussi dichiarati senza periodo: DICHIARATO rifiutato
         b = copy.deepcopy(a); b["base_flows"]["status"] = "DICHIARATO"
-        b["base_flows"]["source"] = {"ref": "messaggio utente", "date": None, "examined": False}
+        b["base_flows"]["source"] = {"kind": "messaggio_utente", "ref": "messaggio utente", "date": None, "examined": False}
         self.bad(b, "DA_CONFERMARE (o IPOTESI)")
         # flussi IPOTESI senza periodo: ammessi (stato non migliore di DA_CONFERMARE)
         b = copy.deepcopy(a); b["base_flows"]["status"] = "IPOTESI"
@@ -308,7 +318,8 @@ class ValidateSensitivity(unittest.TestCase):
         self.bad(b, "stesso numero di periodi")
 
     def test_recompute_helper_consistent(self):
-        a = sample(); a["alternatives"][0]["values"][1] += 5000; recompute(a)
+        a = sample(); a["alternatives"][0]["rule"]["factors"][1] = 0.8
+        a["alternatives"][0]["values"][1] = a["base_flows"]["values"][1] * 0.8; recompute(a)
         self.assertEqual(validate(a), [])
 
 

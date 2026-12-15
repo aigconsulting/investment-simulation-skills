@@ -11,6 +11,15 @@
       "inflation": "importi nominali, esclusa",
       "contributions": "nessun contributo assunto"
     },
+    "refs": {
+      "currency": "messaggio dell'utente del 2026-03-01 (dato sintetico): «tutto in euro»",
+      "period_unit": "messaggio dell'utente del 2026-03-01 (dato sintetico): «periodi annuali»",
+      "horizon_periods": "messaggio dell'utente del 2026-03-01 (dato sintetico): «orizzonte 5 anni»",
+      "perspective": "messaggio dell'utente del 2026-03-01 (dato sintetico): «impresa, al lordo delle imposte»",
+      "taxes": "messaggio dell'utente del 2026-03-01 (dato sintetico): «escluse»",
+      "inflation": "messaggio dell'utente del 2026-03-01 (dato sintetico): «importi nominali, esclusa»",
+      "contributions": "messaggio dell'utente del 2026-03-01 (dato sintetico): «nessun contributo assunto»"
+    },
     "as_of": "2026-03-01"
   },
   "analysis_type": "scheda_scenari",
@@ -164,8 +173,7 @@
     }
   ],
   "questions": [
-    "Qual è il canone annuo del noleggio e in quale documento è indicato?",
-    "Qual è il costo operativo annuo della nuova linea?",
+    "Qual è il canone annuo del noleggio, in quale documento è indicato, e qual è il costo operativo annuo della nuova linea?",
     "Il volume di H4 è un tuo parametro da usare o solo un'ipotesi da testare?",
     "Esiste un atto di concessione per un contributo sull'investimento?"
   ],

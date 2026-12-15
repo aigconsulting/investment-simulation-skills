@@ -17,17 +17,19 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import investment  # noqa: E402
+import sheet_rules  # noqa: E402
 
 STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
-BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 BASES = {"nominale", "reale"}
 MODES = {"singola_variabile", "congiunto"}
 DECLARATIONS = ("taxes", "inflation", "working_capital", "residual")
+# campi del perimetro che richiedono una citazione in context.refs (mai dedotti)
+ESSENTIAL_SCOPE = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1}
 FORBIDDEN_KEYS = {
     "rendimento_garantito", "garantito", "guaranteed_return", "guarantee", "garanzia", "garanzie",
@@ -39,7 +41,6 @@ FORBIDDEN_KEYS = {
 PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 TOL = 1e-9
 VOC = ", ".join(sorted(STATUSES))
-OUT = ", ".join(sorted(OUTCOMES))
 
 
 def _iso(v):
@@ -71,6 +72,11 @@ PLACEHOLDER = re.compile(
 RATIONALE_PLACEHOLDER = re.compile(
     r"motivazion\w*\s+(non\b|n\.?\s?d\b|assente|mancante|da\s+(definire|indicare))|senza\s+motivazion|"
     r"(non|nessuna)\s+(\w+\s+)?(motivazion\w*)", re.IGNORECASE)
+# driver su una componente (ricavi, costi operativi, prezzo, volume): con soli flussi netti non si calcola
+COMPONENT_DRIVER = re.compile(
+    r"\b(ricav\w*|prezz\w*|volum\w*|vendit\w*|incass\w*|quantit\w*|cost[oi](?!\s+(?:iniziale|dell['’]investimento|di\s+investimento)))",
+    re.IGNORECASE)
+RULES = {"scale_flows", "component_flows"}
 RATE_DRIVER = re.compile(r"^\s*(tasso(\s+di)?(\s+sconto)?|discount[_ ]rate)\s*$", re.IGNORECASE)
 
 
@@ -88,14 +94,7 @@ def _close(a, b):
 
 
 def _walk(node, path, errors):
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if isinstance(k, str) and k.lower() in FORBIDDEN_KEYS:
-                errors.append(f"{path}.{k}: campo non ammesso (nessuna garanzia, ammissibilità, merito creditizio, probabilità, classifica o «migliore»)")
-            _walk(v, f"{path}.{k}", errors)
-    elif isinstance(node, list):
-        for i, v in enumerate(node):
-            _walk(v, f"{path}[{i}]", errors)
+    sheet_rules.walk(node, path, errors, FORBIDDEN_KEYS, "nessuna garanzia, ammissibilità, merito creditizio, probabilità, classifica o «migliore»")
 
 
 def _status(obj, tag, errors):
@@ -105,21 +104,12 @@ def _status(obj, tag, errors):
     return st
 
 
-def _check_source(obj, tag, errors):
-    src = obj.get("source")
-    status = obj.get("status")
-    if src is not None:
-        if not isinstance(src, dict) or not _text(src.get("ref")):
-            errors.append(f"{tag}.source: oggetto con ref oppure null")
-            return
-        if src.get("date") is not None and not _iso(src.get("date")):
-            errors.append(f"{tag}.source.date: data AAAA, AAAA-MM o AAAA-MM-GG oppure null")
-        if not isinstance(src.get("examined"), bool):
-            errors.append(f"{tag}.source.examined: true o false")
-    if status == "VERIFICATO" and not (isinstance(src, dict) and src.get("examined") is True and _iso(src.get("date"))):
-        errors.append(f"{tag}: VERIFICATO richiede fonte esaminata e datata")
-    if status == "DICHIARATO" and not (isinstance(src, dict) and _text(src.get("ref"))):
-        errors.append(f"{tag}: DICHIARATO richiede un riferimento alla fonte")
+def _check_source(obj, tag, errors, as_of=None, has_value=False):
+    """Fonte nella forma comune (sheet_rules) e conflitto; ritorna (documento non esaminato, conflitto valido)."""
+    st = obj.get("status")
+    _ok, unexamined = sheet_rules.status_source(st, obj.get("source"), tag, errors, as_of)
+    conflict = sheet_rules.check_conflict(st, obj.get("conflict_sources"), has_value, tag, errors, as_of)
+    return unexamined, conflict
 
 
 def _values(obj, tag, horizon, errors, allow_partial=False):
@@ -139,8 +129,8 @@ def _values(obj, tag, horizon, errors, allow_partial=False):
         obj["_partial_len"] = len(vals)
         return None
     if vals is None:
-        if st != "MANCANTE":
-            errors.append(f"{tag}: valori null richiedono stato MANCANTE (un flusso ignoto non è zero né un segnaposto)")
+        if st not in ("MANCANTE", "CONFLITTO_FONTI"):
+            errors.append(f"{tag}: valori null richiedono stato MANCANTE o CONFLITTO_FONTI (un flusso ignoto non è zero né un segnaposto)")
         return None
     if not isinstance(vals, list) or not vals or not all(_num(x) for x in vals):
         errors.append(f"{tag}.values: elenco di numeri finiti oppure null (un flusso ignoto non è zero né null interno)")
@@ -157,6 +147,7 @@ def validate(doc):
     if not isinstance(doc, dict):
         return ["radice: deve essere un oggetto"]
     _walk(doc, "$", errors)
+    sheet_rules.check_refused(doc, errors)
 
     ctx = doc.get("context")
     if not isinstance(ctx, dict):
@@ -182,15 +173,13 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: testo (incluso/escluso/valore) oppure null se ignoto")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
+    sheet_rules.check_period0(ctx, errors)
 
     if doc.get("analysis_type") != "deterministica":
         errors.append("analysis_type: deve essere 'deterministica' (nessuna analisi probabilistica in questa scheda)")
-
-    outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
 
     # flussi base
     base = doc.get("base_flows")
@@ -203,53 +192,37 @@ def validate(doc):
         base_vals = _values(base, "base_flows", horizon, errors)
         if base_vals is not None and (unit is None or horizon is None) and RANK.get(base_status, 0) > RANK["DA_CONFERMARE"]:
             errors.append("base_flows: periodo o orizzonte non dichiarati dall'utente: stato DA_CONFERMARE (o IPOTESI), non " + str(base_status))
-        _check_source(base, "base_flows", errors)
+        _check_source(base, "base_flows", errors, as_of, has_value=base.get("values") is not None)
 
-    # tasso
-    dr = doc.get("discount_rate")
-    rate = None
-    rate_status = None
-    if not isinstance(dr, dict):
-        errors.append("discount_rate: oggetto richiesto (value null se non fornito)")
-    else:
-        rate_status = _status(dr, "discount_rate", errors)
-        rate = dr.get("value")
-        if rate is not None:
-            if not _num(rate) or rate <= -1:
-                errors.append("discount_rate.value: frazione per periodo maggiore di -1 oppure null")
-                rate = None
-            if unit is None or dr.get("period") is None:
-                errors.append("discount_rate: periodo dei flussi o del tasso non dichiarato: il tasso non si applica (value null, DA_CONFERMARE, BLOCCATO_DA_DATI), non si assume lo stesso periodo")
-            elif dr.get("period") != unit:
-                errors.append("discount_rate.period: deve coincidere con context.period_unit (nessuna conversione automatica di tassi annuali in periodali)")
-            if dr.get("basis") is not None and dr.get("basis") not in BASES:
-                errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
-            if rate_status in ("MANCANTE", "NON_APPLICABILE"):
-                errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif rate_status != "MANCANTE" and not (rate_status == "DA_CONFERMARE" and dr.get("declared_rate_percent") is not None):
-            errors.append("discount_rate: value null richiede stato MANCANTE (DA_CONFERMARE solo con il tasso dichiarato registrato in declared_rate_percent)")
-        decl_rate = dr.get("declared_rate_percent")
-        if decl_rate is not None:
-            if rate is not None:
-                errors.append("discount_rate.declared_rate_percent: ammesso solo con value null (tasso dichiarato in un periodo diverso, non applicato)")
-            if not _num(decl_rate) or decl_rate <= -100:
-                errors.append("discount_rate.declared_rate_percent: percentuale numerica maggiore di -100 oppure null")
-            dp = dr.get("declared_period")
-            if dp is not None and dp not in PERIODS:
-                errors.append(f"discount_rate.declared_period: uno tra {sorted(PERIODS)} oppure null se l'utente non ha indicato il periodo del tasso")
-            elif dp is not None and unit is not None and dp == unit:
-                errors.append("discount_rate.declared_period: coincide con context.period_unit, usare value (frazione per periodo)")
-            src = dr.get("source")
-            if not (isinstance(src, dict) and _text(src.get("ref"))):
-                errors.append("discount_rate.declared_rate_percent: richiede source.ref (messaggio o data in cui l'utente l'ha dichiarato); mai VERIFICATO")
-            unconfirmed = dp is None or unit is None
-            if rate_status != ("DA_CONFERMARE" if unconfirmed else "MANCANTE"):
-                errors.append("discount_rate: tasso dichiarato non applicato: stato DA_CONFERMARE se il periodo del tasso o dei flussi non è dichiarato, altrimenti MANCANTE (nessuna conversione)")
-        elif dr.get("declared_period") is not None:
-            errors.append("discount_rate.declared_period: senza declared_rate_percent non ha senso")
-        if rate is None and rate_status == "DA_CONFERMARE" and decl_rate is None:
-            errors.append("discount_rate: DA_CONFERMARE con value null richiede declared_rate_percent")
-        _check_source(dr, "discount_rate", errors)
+    # tasso (regole comuni a return e sensitivity: sheet_rules.check_discount_rate)
+    dr, rate, rate_status = sheet_rules.check_discount_rate(doc, unit, as_of, errors)
+
+    # scomposizione facoltativa dei flussi base (ricavi, costi, investimento con segno): somma = flussi base
+    comps = doc.get("base_components")
+    comp_series = None
+    if comps is not None:
+        if not isinstance(comps, list) or not comps:
+            errors.append("base_components: elenco di {name, values, status, source} oppure null")
+        else:
+            comp_series = {}
+            for j, c in enumerate(comps):
+                ctag = f"base_components[{j}]"
+                if not isinstance(c, dict) or not _text(c.get("name")) or c.get("name") in comp_series:
+                    errors.append(f"{ctag}: oggetto con name univoco richiesto")
+                    comp_series = None
+                    break
+                v = c.get("values")
+                if not isinstance(v, list) or not v or not all(_num(x) for x in v) or (base_vals is not None and len(v) != len(base_vals)):
+                    errors.append(f"{ctag}.values: numeri con segno, uno per periodo come i flussi base")
+                    comp_series = None
+                    break
+                _status(c, ctag, errors)
+                sheet_rules.status_source(c.get("status"), c.get("source"), ctag, errors, as_of)
+                comp_series[c["name"]] = v
+            if comp_series is not None and base_vals is not None:
+                total = investment.component_flows(comp_series, {})
+                if not all(_close(x, y) for x, y in zip(total, base_vals)):
+                    errors.append(f"base_components: la somma per periodo (component_flows) = {total!r} deve coincidere con base_flows.values")
 
     # alternative
     alts = doc.get("alternatives")
@@ -270,9 +243,14 @@ def validate(doc):
             errors.append(f"{tag}.name: nome duplicato {name!r}")
         else:
             names.append(name)
-        for f in ("driver", "change"):
-            if not _text(a.get(f)):
-                errors.append(f"{tag}.{f}: testo richiesto (variazione fornita dall'utente, non inventata)")
+        if not _text(a.get("driver")):
+            errors.append(f"{tag}.driver: testo richiesto (driver indicato dall'utente)")
+        if a.get("change") is None:
+            # driver senza variazione dichiarata: registrato, non calcolato (si chiede l'intervallo)
+            if a.get("values") is not None or a.get("status") != "MANCANTE":
+                errors.append(f"{tag}.change: senza variazione dichiarata l'alternativa resta values null e stato MANCANTE (non si inventa l'intervallo)")
+        elif not _text(a.get("change")) or _placeholder(a.get("change")):
+            errors.append(f"{tag}.change: variazione fornita dall'utente (testo) oppure null se non l'ha data")
         rat = a.get("rationale")
         if rat is not None and (not _text(rat) or _placeholder(rat) or RATIONALE_PLACEHOLDER.search(rat)):
             errors.append(f"{tag}.rationale: motivazione dell'utente oppure null se non la dà (mai un segnaposto come «motivazione non fornita»)")
@@ -284,10 +262,35 @@ def validate(doc):
         plen = a.pop("_partial_len", None)
         if plen is not None and base_vals is not None and plen != len(base_vals):
             errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {plen}")
-        _check_source(a, tag, errors)
+        _check_source(a, tag, errors, as_of, has_value=a.get("values") is not None)
         if vals is not None and base_vals is not None and len(vals) != len(base_vals):
             errors.append(f"{tag}.values: stesso numero di periodi della base richiesto ({len(base_vals)}), trovati {len(vals)}")
             vals = None
+        # flussi alternativi: calcolati col motore da una regola dichiarata (rule) o forniti dall'utente (source)
+        rule = a.get("rule")
+        if rule is not None:
+            if not isinstance(rule, dict) or rule.get("operation") not in RULES:
+                errors.append(f"{tag}.rule: {{operation: scale_flows|component_flows, factors}} oppure null")
+            elif vals is not None and base_vals is not None:
+                try:
+                    if rule["operation"] == "scale_flows":
+                        exp_vals = investment.scale_flows(base_vals, rule.get("factors"))
+                    elif comp_series is None:
+                        exp_vals = None
+                        errors.append(f"{tag}.rule: component_flows richiede base_components (scomposizione dei flussi base dichiarata dall'utente)")
+                    else:
+                        exp_vals = investment.component_flows(comp_series, rule.get("factors"))
+                except (ValueError, TypeError) as exc:
+                    exp_vals = None
+                    errors.append(f"{tag}.rule: fattori non validi ({exc})")
+                if exp_vals is not None and not all(_close(x, y) for x, y in zip(vals, exp_vals)):
+                    errors.append(f"{tag}.values: ricalcolo col motore ({rule['operation']}) = {exp_vals!r}")
+        elif vals is not None and a.get("source") is None:
+            errors.append(f"{tag}: flussi alternativi senza regola del motore (rule scale_flows o component_flows) né fonte: non si calcolano a mano")
+        if vals is not None and _text(a.get("driver")) and COMPONENT_DRIVER.search(a["driver"]):
+            by_components = isinstance(rule, dict) and rule.get("operation") == "component_flows"
+            if not by_components and not (rule is None and a.get("source") is not None):
+                errors.append(f"{tag}.driver: variazione su una componente ({a['driver']!r}) con soli flussi netti: serve la scomposizione (base_components e rule component_flows) o i flussi alternativi forniti dall'utente; se l'utente chiede la variazione sui flussi netti il driver è «flussi netti»")
         if vals is not None and _text(name):
             alt_vals[name] = (vals, a.get("status"))
 
@@ -295,15 +298,14 @@ def validate(doc):
     can_compute = base_vals is not None and rate is not None
     if can_compute and horizon is None:
         errors.append("context.horizon_periods: orizzonte non dichiarato o ambiguo (per esempio «4 mesi» con 4 valori): DA_CONFERMARE, nessun calcolo")
-    if not can_compute:
-        if results not in (None, {}):
+    if not can_compute or horizon is None:
+        if results not in (None, {}) and not can_compute:
             errors.append("results: senza flussi base o senza tasso di sconto non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome not in BLOCKED:
-            errors.append("outcome: senza flussi base o tasso l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
-        return errors
-    if outcome in BLOCKED:
-        if results not in (None, {}):
-            errors.append("results: con esito bloccato i risultati sono null (nessun calcolo)")
+        # BLOCCATO_DA_FONTI solo se ciò che manca è in CONFLITTO_FONTI e il resto c'è
+        resolvable = (unit is not None and horizon is not None
+                      and (base_vals is not None or base_status == "CONFLITTO_FONTI")
+                      and (rate is not None or rate_status == "CONFLITTO_FONTI"))
+        sheet_rules.check_outcome(doc, False, resolvable, [], errors)
         return errors
     if not isinstance(results, dict):
         errors.append("results: oggetto richiesto")
@@ -363,18 +365,26 @@ def validate(doc):
     if not isinstance(doc.get("limits"), list) or not doc.get("limits") or not all(_text(x) for x in doc["limits"]):
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        statuses = [base_status, rate_status] + [a.get("status") for a in alts if isinstance(a, dict)]
-        if all(x == "IPOTESI" for x in statuses):
-            errors.append("outcome COMPLETO incompatibile con flussi e tasso tutti IPOTESI: usare PARZIALE")
-        if dr.get("basis") is None:
-            errors.append("outcome COMPLETO incompatibile con tasso nominale/reale non indicato")
-        if any(decl.get(k) is None for k in DECLARATIONS) or ctx.get("perspective") is None or unit is None or horizon is None:
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (periodo, orizzonte, prospettiva, imposte, inflazione, capitale circolante, residuo)")
-        if not alt_vals:
-            errors.append("outcome COMPLETO incompatibile con l'assenza di alternative calcolate")
-        if len(alt_vals) != len(names):
-            errors.append("outcome COMPLETO incompatibile con alternative a flussi ignoti")
+    # esito (regola comune, sheet_rules): VAN base prodotto; lacune per COMPLETO
+    gaps = []
+    sheet_rules.fact_gap(base_status, "flussi base", gaps)
+    for c in comps or []:
+        if isinstance(c, dict):
+            sheet_rules.fact_gap(c.get("status"), f"componente {c.get('name')!r}", gaps)
+    sheet_rules.choice_gap(rate_status, "tasso di sconto", gaps)
+    if dr.get("basis") is None:
+        gaps.append("tasso nominale/reale non indicato")
+    sheet_rules.scope_gaps(ctx, ESSENTIAL_SCOPE, gaps)
+    if not names:
+        gaps.append("nessuna alternativa")
+    for a in alts:
+        if not isinstance(a, dict):
+            continue
+        if a.get("name") not in alt_vals:
+            gaps.append(f"alternativa {a.get('name')!r} non calcolata (flussi ignoti)")
+        else:
+            sheet_rules.choice_gap(a.get("status"), f"alternativa {a.get('name')!r}", gaps)
+    sheet_rules.check_outcome(doc, True, False, gaps, errors)
     return errors
 
 

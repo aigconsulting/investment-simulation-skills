@@ -4,6 +4,7 @@ import pathlib
 import unittest
 
 from scripts.validate_decision_support import validate
+from tests.complete_fixtures import complete_decision
 
 EXAMPLE = pathlib.Path(__file__).resolve().parents[1] / "investment-decision-support" / "references" / "example-decision.json"
 MSG = {"kind": "messaggio_utente", "ref": "messaggio dell'utente del 2026-03-01", "date": "2026-03-01", "examined": False}
@@ -20,19 +21,8 @@ def ev(doc, eid):
 
 
 def complete():
-    """Due criteri dichiarati e tre alternative, ogni coppia con evidenza solida; nessuna lacuna."""
-    d = sample()
-    d["criteria"] = d["criteria"][:2]
-    ev(d, "E3").update(value=70000, unit="EUR", status="DICHIARATO", source=copy.deepcopy(MSG))
-    ev(d, "E6").update(text="Vendita senza recesso, da condizioni del fornitore", status="VERIFICATO", source=copy.deepcopy(DOC))
-    d["gaps"] = []
-    d["questions"] = []
-    d["outcome"] = "COMPLETO"
-    d["outcome_reason"] = None
-    d["results"] = {"coverage": [
-        {"alternative_id": a, "covered_criteria": ["C1", "C2"], "uncovered_criteria": []} for a in ("A1", "A2", "A3")],
-        "units_mismatch": [], "partial": False}
-    return d
+    """Due criteri dichiarati e tre alternative, ogni coppia con evidenza da documento esaminato (tests/complete_fixtures)."""
+    return complete_decision()[1]
 
 
 class ValidateDecisionSupport(unittest.TestCase):
@@ -158,11 +148,11 @@ class ValidateDecisionSupport(unittest.TestCase):
     def test_units_mismatch_is_flagged_not_converted(self):
         a = complete(); ev(a, "E2")["unit"] = "USD"
         a["results"]["units_mismatch"] = ["C1"]; a["results"]["partial"] = True
-        self.assertEqual(validate(a), ["outcome COMPLETO incompatibile con copertura incompleta, evidenze MANCANTE o non risolte, criteri non dichiarati o unità diverse"])
+        self.assertEqual(validate(a), ["outcome COMPLETO incompatibile con copertura incompleta, evidenze mancanti o non risolte, criteri non dichiarati o unità diverse: l'esito è PARZIALE"])
 
     def test_outcome_rules(self):
         a = sample(); a["outcome_reason"] = None
-        self.bad(a, "motivo richiesto")
+        self.bad(a, "motivo reale richiesto")
         a = sample(); a["outcome"] = "FINITO"
         self.bad(a, "esiti ammessi")
         a = sample(); a["outcome"] = "COMPLETO"
@@ -176,18 +166,18 @@ class ValidateDecisionSupport(unittest.TestCase):
         a = sample(); a["criteria"] = []; a["evidence"] = []; a["gaps"] = []; a["results"] = None; a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
         a = sample(); a["outcome"] = "BLOCCATO_DA_DATI"
-        self.bad(a, "ci sono evidenze solide")
+        self.bad(a, "l'esito è PARZIALE")
 
     def test_blocked_by_sources(self):
         a = sample(); a["results"] = None; a["outcome"] = "BLOCCATO_DA_FONTI"
         a["evidence"] = [e for e in a["evidence"] if e["id"] in ("E3", "E6")]
         a["gaps"] = [g for g in a["gaps"] if g["id"] in ("G1", "G2")]
-        self.bad(a, "richiede un'evidenza CONFLITTO_FONTI")
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
         a["evidence"][0].update(status="CONFLITTO_FONTI", value=None, conflict_sources=[copy.deepcopy(DOC), copy.deepcopy(DOC_B)])
         a["gaps"][0]["description"] = "Due preventivi indicano importi diversi"
         self.assertEqual(validate(a), [])
         a["outcome"] = "BLOCCATO_DA_DATI"
-        self.assertEqual(validate(a), [])
+        self.bad(a, "l'esito è BLOCCATO_DA_FONTI")
 
     def test_complete_conditions(self):
         a = complete(); a["gaps"] = [{"id": "G1", "evidence_id": None, "alternative_id": None, "criterion_id": None, "description": "Dato accessorio da raccogliere", "source_category": None}]
@@ -204,6 +194,11 @@ class ValidateDecisionSupport(unittest.TestCase):
         self.bad(a, "limits")
         a = complete(); ev(a, "E3").update(status="IPOTESI", source=None)
         self.bad(a, "COMPLETO incompatibile")
+        a = complete(); ev(a, "E3").update(status="DICHIARATO", source=copy.deepcopy(MSG))
+        self.bad(a, "evidenza E3 DICHIARATO (per COMPLETO serve VERIFICATO)")
+        # la decisione dichiarata dall'utente non impedisce COMPLETO
+        a = complete(); a["decision"] = {"status": "DECISIONE_APPROVATA", "chosen_alternative_id": "A2", "source": copy.deepcopy(MSG)}
+        self.assertEqual(validate(a), [])
         a = complete(); ev(a, "E3")["status"] = "MANCANTE"; ev(a, "E3")["value"] = None
         self.bad(a, "COMPLETO incompatibile")
 

@@ -16,15 +16,19 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import investment  # noqa: E402
+import sheet_rules  # noqa: E402
 
 STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 BASES = {"nominale", "reale"}
 DECLARATIONS = ("taxes", "inflation", "working_capital", "residual")
+# campi del perimetro che richiedono una citazione in context.refs (mai dedotti)
+# perimetro essenziale per COMPLETO
+ESSENTIAL_SCOPE = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1}
 FORBIDDEN_KEYS = {
     "rendimento_garantito", "garantito", "guaranteed_return", "ammissibile", "eligible",
@@ -66,31 +70,15 @@ def _close(a, b):
 
 
 def _walk(node, path, errors):
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if k in FORBIDDEN_KEYS:
-                errors.append(f"{path}.{k}: campo non ammesso (nessun rendimento garantito, ammissibilità, merito creditizio o classifica)")
-            _walk(v, f"{path}.{k}", errors)
-    elif isinstance(node, list):
-        for i, v in enumerate(node):
-            _walk(v, f"{path}[{i}]", errors)
+    sheet_rules.walk(node, path, errors, FORBIDDEN_KEYS, "nessun rendimento garantito, ammissibilità, merito creditizio o classifica")
 
 
-def _check_source(obj, tag, errors):
-    src = obj.get("source")
-    status = obj.get("status")
-    if src is not None:
-        if not isinstance(src, dict) or not _text(src.get("ref")):
-            errors.append(f"{tag}.source: oggetto con ref oppure null")
-            return
-        if src.get("date") is not None and not _iso(src.get("date")):
-            errors.append(f"{tag}.source.date: data AAAA, AAAA-MM o AAAA-MM-GG oppure null")
-        if not isinstance(src.get("examined"), bool):
-            errors.append(f"{tag}.source.examined: true o false")
-    if status == "VERIFICATO" and not (isinstance(src, dict) and src.get("examined") is True and _iso(src.get("date"))):
-        errors.append(f"{tag}: VERIFICATO richiede fonte esaminata e datata")
-    if status == "DICHIARATO" and not (isinstance(src, dict) and _text(src.get("ref"))):
-        errors.append(f"{tag}: DICHIARATO richiede un riferimento alla fonte")
+def _check_source(obj, tag, errors, as_of=None, has_value=False):
+    """Fonte nella forma comune (sheet_rules) e conflitto; ritorna (documento non esaminato, conflitto valido)."""
+    st = obj.get("status")
+    _ok, unexamined = sheet_rules.status_source(st, obj.get("source"), tag, errors, as_of)
+    conflict = sheet_rules.check_conflict(st, obj.get("conflict_sources"), has_value, tag, errors, as_of)
+    return unexamined, conflict
 
 
 def validate(doc):
@@ -98,6 +86,7 @@ def validate(doc):
     if not isinstance(doc, dict):
         return ["radice: deve essere un oggetto"]
     _walk(doc, "$", errors)
+    sheet_rules.check_refused(doc, errors)
 
     ctx = doc.get("context")
     if not isinstance(ctx, dict):
@@ -123,12 +112,10 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: testo (incluso/escluso/valore) oppure null se ignoto")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
-
-    outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: uno tra {sorted(OUTCOMES)}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
+    sheet_rules.check_period0(ctx, errors)
 
     # flussi
     flows = doc.get("flows")
@@ -145,8 +132,8 @@ def validate(doc):
         if (isinstance(values, list) and values and any(x is None for x in values)
                 and all(x is None or _num(x) for x in values)):
             # flussi parzialmente noti: ammessi solo come scheda bloccata, senza calcoli
-            if flows_status != "MANCANTE" or outcome != "BLOCCATO_DA_DATI" or doc.get("results") not in (None, {}):
-                errors.append("flows.values: valori null interni ammessi solo con stato MANCANTE, esito BLOCCATO_DA_DATI e results null (un flusso ignoto non è zero)")
+            if flows_status != "MANCANTE" or doc.get("results") not in (None, {}):
+                errors.append("flows.values: valori null interni ammessi solo con stato MANCANTE e results null (un flusso ignoto non è zero; esito BLOCCATO_DA_DATI)")
             elif horizon is not None and len(values) != horizon + 1:
                 errors.append(f"flows.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(values)}")
             values = None
@@ -159,44 +146,56 @@ def validate(doc):
                 errors.append(f"flows.values: {horizon + 1} valori attesi (periodo 0 + {horizon} periodi), trovati {len(values)}")
             if flows_status in ("MANCANTE", "NON_APPLICABILE"):
                 errors.append("flows: con valori presenti lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif flows_status != "MANCANTE" and not partial:
-            errors.append("flows: valori null richiedono stato MANCANTE")
-        _check_source(flows, "flows", errors)
+        elif flows_status not in ("MANCANTE", "CONFLITTO_FONTI") and not partial:
+            errors.append("flows: valori null richiedono stato MANCANTE (o CONFLITTO_FONTI con le fonti in conflict_sources)")
+        _check_source(flows, "flows", errors, as_of, has_value=flows.get("values") is not None)
 
-    # tasso
-    dr = doc.get("discount_rate")
-    rate = None
-    rate_status = None
-    if not isinstance(dr, dict):
-        errors.append("discount_rate: oggetto richiesto (value null se non fornito)")
+    # periodo non dichiarato (regola unica, come sensitivity): niente calcoli, flussi al massimo DA_CONFERMARE
+    if values is not None and (unit is None or horizon is None):
+        if RANK.get(flows_status, 0) > RANK["DA_CONFERMARE"]:
+            errors.append("flows: periodo o orizzonte non dichiarati dall'utente: stato DA_CONFERMARE (o IPOTESI), non " + str(flows_status))
+        values = None
+        no_period = True
     else:
-        rate_status = dr.get("status")
-        if rate_status not in STATUSES:
-            errors.append("discount_rate.status: fuori dal vocabolario comune")
-        rate = dr.get("value")
-        if rate is not None:
-            if not _num(rate) or rate <= -1:
-                errors.append("discount_rate.value: frazione per periodo maggiore di -1 oppure null")
-                rate = None
-            if dr.get("period") != unit:
-                errors.append("discount_rate.period: deve coincidere con context.period_unit (nessuna conversione automatica di tassi annuali in periodali)")
-            if dr.get("basis") is not None and dr.get("basis") not in BASES:
-                errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
-            if rate_status in ("MANCANTE", "NON_APPLICABILE"):
-                errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif rate_status != "MANCANTE":
-            errors.append("discount_rate: value null richiede stato MANCANTE")
-        _check_source(dr, "discount_rate", errors)
+        no_period = False
+
+    # tasso (regole comuni a return e sensitivity: sheet_rules.check_discount_rate)
+    dr, rate, rate_status = sheet_rules.check_discount_rate(doc, unit, as_of, errors)
+
+    # valori dichiarati da terzi (per esempio TIR di un consulente): registrati, mai ricalcolati né usati per ordinare
+    dv = doc.get("declared_values")
+    if dv is not None:
+        if not isinstance(dv, list):
+            errors.append("declared_values: elenco di {label, declared_value, unit, status, source, note} oppure assente")
+            dv = []
+        for i, v in enumerate(dv):
+            tag = f"declared_values[{i}]"
+            if not isinstance(v, dict):
+                errors.append(f"{tag}: oggetto richiesto")
+                continue
+            if not _text(v.get("label")) or sheet_rules.placeholder(v.get("label")) or sheet_rules.MERIT.search(v["label"]):
+                errors.append(f"{tag}.label: descrizione del valore dichiarato (nessuna frase di merito o classifica)")
+            if not _num(v.get("declared_value")):
+                errors.append(f"{tag}.declared_value: numero dichiarato dall'utente o dal documento (non ricalcolato)")
+            if not _text(v.get("unit")):
+                errors.append(f"{tag}.unit: unità del valore richiesta")
+            sheet_rules.check_unit(v.get("unit"), f"{tag}.unit", errors)
+            if v.get("status") not in ("DICHIARATO", "VERIFICATO"):
+                errors.append(f"{tag}.status: DICHIARATO (o VERIFICATO se letto in un documento esaminato): è un valore di terzi, non un risultato")
+            sheet_rules.status_source(v.get("status"), v.get("source"), tag, errors, as_of)
+            if v.get("source") is None:
+                errors.append(f"{tag}.source: fonte richiesta")
+            if v.get("note") is not None and (not _text(v["note"]) or sheet_rules.MERIT.search(v["note"])):
+                errors.append(f"{tag}.note: testo senza frasi di merito oppure null")
 
     results = doc.get("results")
     if values is None:
         if results not in (None, {}):
-            errors.append("results: senza flussi non si calcola nulla (results null)")
-        if outcome not in (None, "BLOCCATO_DA_DATI") and outcome in OUTCOMES:
-            errors.append("outcome: senza flussi l'esito è BLOCCATO_DA_DATI")
+            errors.append("results: senza flussi completi, periodo e orizzonte dichiarati non si calcola nulla (results null)")
+        # nessun risultato: BLOCCATO_DA_FONTI solo se i flussi sono in conflitto e periodo e orizzonte sono dichiarati
+        resolvable = flows_status == "CONFLITTO_FONTI" and not partial and unit is not None and horizon is not None
+        sheet_rules.check_outcome(doc, False, resolvable, [], errors)
         return errors
-    if outcome == "BLOCCATO_DA_DATI":
-        errors.append("outcome: con flussi presenti BLOCCATO_DA_DATI non è coerente")
     if not isinstance(results, dict):
         errors.append("results: oggetto richiesto")
         return errors
@@ -269,13 +268,17 @@ def validate(doc):
     if not isinstance(doc.get("limits"), list) or not doc.get("limits") or not all(_text(x) for x in doc["limits"]):
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        if rate is None:
-            errors.append("outcome COMPLETO incompatibile con tasso di sconto mancante")
-        elif dr.get("basis") is None:
-            errors.append("outcome COMPLETO incompatibile con tasso nominale/reale non indicato")
-        if any(decl.get(k) is None for k in DECLARATIONS) or ctx.get("perspective") is None or unit is None or horizon is None:
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (periodo, orizzonte, prospettiva, imposte, inflazione, capitale circolante, residuo)")
+    # esito (regola comune, sheet_rules): flussi prodotti; lacune per COMPLETO
+    gaps = []
+    sheet_rules.fact_gap(flows_status, "flussi", gaps)
+    if rate is None:
+        gaps.append(f"tasso di sconto non applicabile ({rate_status})")
+    else:
+        sheet_rules.choice_gap(rate_status, "tasso di sconto", gaps)
+        if dr.get("basis") is None:
+            gaps.append("tasso nominale/reale non indicato")
+    sheet_rules.scope_gaps(ctx, ESSENTIAL_SCOPE, gaps)
+    sheet_rules.check_outcome(doc, True, False, gaps, errors)
     return errors
 
 

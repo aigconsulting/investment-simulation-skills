@@ -8,8 +8,18 @@
     "baseline": "nessun investimento",
     "declarations": {
       "taxes": "escluse",
-      "inflation": "importi nominali, esclusa",
-      "contributions": "registrati ma non sottratti dai pagamenti"
+      "inflation": "importi nominali, senza inflazione",
+      "contributions": "contributo regionale solo ipotizzato, non concesso"
+    },
+    "refs": {
+      "currency": "messaggio dell'utente del 2026-03-01 (dato sintetico): «tutto in euro»",
+      "period_unit": "messaggio dell'utente del 2026-03-01 (dato sintetico): «periodi annuali»",
+      "horizon_periods": "messaggio dell'utente del 2026-03-01 (dato sintetico): «orizzonte 8 anni»",
+      "perspective": "messaggio dell'utente del 2026-03-01 (dato sintetico): «impresa, al lordo delle imposte»",
+      "baseline": "messaggio dell'utente del 2026-03-01 (dato sintetico): «nessun investimento»",
+      "taxes": "messaggio dell'utente del 2026-03-01 (dato sintetico): «escluse»",
+      "inflation": "messaggio dell'utente del 2026-03-01 (dato sintetico): «importi nominali, senza inflazione»",
+      "contributions": "messaggio dell'utente del 2026-03-01 (dato sintetico): «contributo regionale solo ipotizzato, non concesso»"
     },
     "as_of": "2026-03-01"
   },

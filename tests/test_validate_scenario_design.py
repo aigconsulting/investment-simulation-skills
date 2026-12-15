@@ -4,6 +4,7 @@ import pathlib
 import unittest
 
 from scripts.validate_scenario_design import validate
+from tests.complete_fixtures import complete_scenarios
 
 EXAMPLE = pathlib.Path(__file__).resolve().parents[1] / "investment-scenario-designer" / "references" / "example-scenarios.json"
 MSG = {"kind": "messaggio_utente", "ref": "messaggio dell'utente del 2026-03-01", "date": "2026-03-01", "examined": False}
@@ -35,14 +36,8 @@ def refresh(d):
 
 
 def complete():
-    d = sample()
-    asm(d, "H4").update(status="DICHIARATO")
-    asm(d, "H5").update(value=6000, status="DICHIARATO", source=copy.deepcopy(MSG))
-    asm(d, "H6").update(status="NON_APPLICABILE", note="L'utente dichiara che nessun contributo è richiesto")
-    asm(d, "H7").update(value=24000, status="VERIFICATO", source=copy.deepcopy(DOC))
-    d["outcome"] = "COMPLETO"; d["outcome_reason"] = None; d["questions"] = []
-    d["results"]["partial"] = False
-    return refresh(d)
+    """Baseline e alternative con importi da documenti esaminati e volumi dichiarati (tests/complete_fixtures)."""
+    return refresh(complete_scenarios()[1])
 
 
 class ValidateScenarioDesign(unittest.TestCase):
@@ -192,7 +187,7 @@ class ValidateScenarioDesign(unittest.TestCase):
 
     def test_outcome_rules(self):
         a = sample(); a["outcome_reason"] = None
-        self.bad(a, "motivo richiesto")
+        self.bad(a, "motivo reale richiesto")
         a = sample(); a["outcome"] = "FINITO"
         self.bad(a, "esiti ammessi")
         a = sample(); a["outcome"] = "COMPLETO"
@@ -204,7 +199,7 @@ class ValidateScenarioDesign(unittest.TestCase):
         a["outcome"] = "BLOCCATO_DA_FONTI"
         self.bad(a, "BLOCCATO_DA_DATI")
         a = sample(); a["outcome"] = "BLOCCATO_DA_DATI"
-        self.bad(a, "PARZIALE o COMPLETO")
+        self.bad(a, "l'esito è PARZIALE")
         a = sample(); a["questions"] = []
         self.bad(a, "serve almeno una domanda")
 
@@ -212,15 +207,18 @@ class ValidateScenarioDesign(unittest.TestCase):
         a = sample(); a["results"] = None; a["outcome"] = "BLOCCATO_DA_FONTI"
         for x in a["assumptions"]:
             x.update(value=None, status="MANCANTE", source=None)
-        self.bad(a, "richiede un'ipotesi CONFLITTO_FONTI")
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
         asm(a, "H7").update(status="CONFLITTO_FONTI", conflict_sources=[copy.deepcopy(DOC), copy.deepcopy(DOC_B)])
         self.assertEqual(validate(a), [])
         a["results"] = {"by_scenario": [], "baseline_id": "S0", "partial": True}
-        self.bad(a, "results: senza alcuna ipotesi")
+        self.bad(a, "results: senza scenari e ipotesi con valore")
 
     def test_complete_conditions(self):
         a = complete(); asm(a, "H4").update(status="IPOTESI"); refresh(a)
-        self.bad(a, "ipotesi essenziali")
+        self.bad(a, "ipotesi H4 IPOTESI")
+        # importo essenziale scritto in chat: dato di fatto non verificato
+        a = complete(); asm(a, "H2").update(status="DICHIARATO", source=copy.deepcopy(MSG)); refresh(a)
+        self.bad(a, "ipotesi H2 DICHIARATO (per COMPLETO serve VERIFICATO)")
         a = complete(); asm(a, "H4").update(status="IPOTESI", essential=False); refresh(a)
         self.assertEqual(validate(a), [])
         a = complete(); a["scenarios"] = a["scenarios"][:1]; a["assumptions"] = [x for x in a["assumptions"] if x["scenario_id"] == "S0"]; refresh(a)

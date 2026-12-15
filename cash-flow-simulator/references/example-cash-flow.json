@@ -23,6 +23,16 @@
       },
       "note": null
     },
+    "refs": {
+      "currency": "messaggio dell'utente del 2026-03-01 (dato sintetico): «tutto in euro»",
+      "period_unit": "messaggio dell'utente del 2026-03-01 (dato sintetico): «periodi annuali»",
+      "horizon_periods": "messaggio dell'utente del 2026-03-01 (dato sintetico): «orizzonte 3 anni»",
+      "perspective": "messaggio dell'utente del 2026-03-01 (dato sintetico): «flussi del progetto senza finanziamento»",
+      "baseline": "messaggio dell'utente del 2026-03-01 (dato sintetico): «nessun investimento»",
+      "taxes": "messaggio dell'utente del 2026-03-01 (dato sintetico): «escluse»",
+      "working_capital": "messaggio dell'utente del 2026-03-01 (dato sintetico): «escluso»",
+      "contributions": "messaggio dell'utente del 2026-03-01 (dato sintetico): «esclusi finché non concessi»"
+    },
     "as_of": "2026-03-01"
   },
   "analysis_type": "scheda_flussi",

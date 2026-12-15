@@ -5,6 +5,7 @@ import unittest
 
 from scripts.validate_cash_flow import validate
 from scripts import investment
+from tests.complete_fixtures import complete_cash_flow
 
 EXAMPLE = pathlib.Path(__file__).resolve().parents[1] / "cash-flow-simulator" / "references" / "example-cash-flow.json"
 DOC_SRC = {"kind": "documento", "ref": "Preventivo fornitore del 2026-02-10", "date": "2026-02-10", "examined": True}
@@ -33,28 +34,8 @@ def refresh(doc):
 
 
 def complete():
-    """Scheda COMPLETO: perimetro pieno, flussi dichiarati o verificati, nessun periodo incompleto, saldo iniziale noto."""
-    d = sample()
-    d["context"]["horizon_periods"] = 2
-    d["context"]["declarations"]["residual"] = "nessun valore residuo"
-    d["flows"] = [f for f in d["flows"] if f["id"] in ("F1", "F2", "F3", "F5", "F6")]
-    for f in d["flows"]:
-        f["status"] = "DICHIARATO"
-        f["source"] = copy.deepcopy(MSG_SRC)
-    flow(d, "F1")["status"] = "VERIFICATO"
-    flow(d, "F1")["source"] = copy.deepcopy(DOC_SRC)
-    d["outcome"] = "COMPLETO"
-    d["outcome_reason"] = None
-    bal = investment.cumulative([-50000, 20000, 25000], 5000)
-    d["results"] = {
-        "net_by_period": [{"period": 0, "net": -50000, "status": "DICHIARATO", "complete": True},
-                          {"period": 1, "net": 20000, "status": "DICHIARATO", "complete": True},
-                          {"period": 2, "net": 25000, "status": "DICHIARATO", "complete": True}],
-        "total_net": {"value": -5000, "status": "DICHIARATO"},
-        "cumulative": {"through_period": 2, "balances": bal["balances"], "minimum_balance": bal["minimum_balance"],
-                       "funding_gap": bal["funding_gap"], "status": "DICHIARATO"},
-        "summed_ids": ["F1", "F2", "F3", "F5", "F6"], "missing_ids": [], "not_summed_ids": [], "partial": False}
-    return d
+    """Scheda COMPLETO: perimetro pieno, flussi e saldo da documenti esaminati, nessun periodo incompleto (tests/complete_fixtures)."""
+    return complete_cash_flow()[1]
 
 
 class ValidateCashFlow(unittest.TestCase):
@@ -206,7 +187,7 @@ class ValidateCashFlow(unittest.TestCase):
 
     def test_outcome_rules(self):
         a = sample(); a["outcome_reason"] = None
-        self.bad(a, "motivo richiesto")
+        self.bad(a, "motivo reale richiesto")
         a = sample(); a["outcome"] = "FINITO"
         self.bad(a, "esiti ammessi")
         a = sample(); a["outcome"] = "COMPLETO"
@@ -220,7 +201,7 @@ class ValidateCashFlow(unittest.TestCase):
         a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
         a["outcome"] = "BLOCCATO_DA_FONTI"
-        self.bad(a, "richiede un flusso CONFLITTO_FONTI")
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
 
     def test_blocked_by_sources_only_without_data_gaps(self):
         a = sample(); a["results"] = None
@@ -232,14 +213,24 @@ class ValidateCashFlow(unittest.TestCase):
         a["flows"].append({"id": "F11", "description": "Incasso senza periodo", "category": "incassi_operativi", "direction": "entrata",
                            "basis": "cassa", "amount": 100, "currency": "EUR", "period": None, "status": "DICHIARATO",
                            "source": copy.deepcopy(MSG_SRC), "note": None})
-        self.bad(a, "la precedenza è BLOCCATO_DA_DATI")
+        # il flusso senza periodo è una lacuna, ma risolto il conflitto su F1 si avrebbe un netto: resta BLOCCATO_DA_FONTI
+        self.assertEqual(validate(a), [])
+        # senza orizzonte nessun netto si produce nemmeno risolvendo il conflitto: precedenza ai dati
+        a["context"]["horizon_periods"] = None; a["context"]["refs"]["horizon_periods"] = None
+        for f in a["flows"]:
+            if f.get("period") is not None:
+                f["period"] = None
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
 
     def test_complete_conditions(self):
-        a = complete(); flow(a, "F2")["status"] = "IPOTESI"
-        a["results"]["net_by_period"][1]["status"] = "IPOTESI"
-        self.bad(a, "COMPLETO richiede flussi sommati e saldo iniziale")
-        a = complete(); a["context"]["opening_balance"]["status"] = "IPOTESI"
-        self.bad(a, "COMPLETO richiede flussi sommati e saldo iniziale")
+        a = complete(); flow(a, "F2")["status"] = "IPOTESI"; flow(a, "F2")["source"] = None
+        for e in a["results"]["net_by_period"]:
+            e["status"] = "IPOTESI"
+        a["results"]["total_net"]["status"] = a["results"]["cumulative"]["status"] = "IPOTESI"
+        self.bad(a, "flusso F2 IPOTESI")
+        a = complete(); a["context"]["opening_balance"]["status"] = "DICHIARATO"
+        a["context"]["opening_balance"]["source"] = copy.deepcopy(MSG_SRC); a["results"]["cumulative"]["status"] = "DICHIARATO"
+        self.bad(a, "saldo iniziale DICHIARATO (per COMPLETO serve VERIFICATO)")
         a = complete(); a["context"]["perspective"] = None
         self.bad(a, "perimetro incompleto")
         a = complete(); a["context"]["declarations"]["residual"] = None

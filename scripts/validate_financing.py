@@ -21,18 +21,22 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import investment  # noqa: E402
+import sheet_rules  # noqa: E402
 
 STATUSES = {
     "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
     "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
 }
-OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
-BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 TYPES = {"autofinanziamento", "credito", "leasing", "finanza_agevolata", "altro"}
-AMOUNT_TERMS = {"principal", "upfront_fee", "advance_payment", "installment", "redemption", "grant_amount"}
+AMOUNT_TERMS = {"principal", "upfront_fee", "advance_payment", "installment", "redemption", "grant_amount", "asset_value"}
 TERMS = AMOUNT_TERMS | {"periodic_rate", "periods", "collateral"}
-OPTIONAL_NA = {"upfront_fee", "advance_payment", "redemption", "grant_amount", "collateral"}   # possono non esistere
+OPTIONAL_NA = {"upfront_fee", "advance_payment", "redemption", "grant_amount", "collateral", "asset_value"}   # possono non esistere
+# registrate ma mai usate nei calcoli: valore del bene in leasing, contributo, garanzia richiesta
+# condizioni che servono al calcolo per tipo (le altre condizioni note si aggiungono al totale)
+REQUIRED = {"credito": ("principal", "periodic_rate", "periods"), "finanza_agevolata": ("principal", "periodic_rate", "periods"),
+            "leasing": ("installment", "periods"), "autofinanziamento": ("principal",)}
+INFO_ONLY = {"asset_value", "grant_amount", "collateral"}
 ESSENTIAL = {
     "autofinanziamento": ("principal",),
     "credito": ("principal", "periodic_rate", "periods", "upfront_fee"),
@@ -42,6 +46,7 @@ ESSENTIAL = {
 }
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "inflation", "contributions")
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1,
         "NON_VERIFICABILE": 0}
 WITH_VALUE = set(RANK)
@@ -57,15 +62,11 @@ FORBIDDEN_KEYS = {
 PARTIAL_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 TOL = 1e-9
 VOC = ", ".join(sorted(STATUSES))
-OUT = ", ".join(sorted(OUTCOMES))
 PLACEHOLDER = re.compile(
     r"^\s*(n\.?\s?d\.?|n/?a|tbd|todo|-+|—|\?+|\.\.\.|nessuna|nessuno|ignot[oa]|unknown|"
     r"non (indicat[oa]|fornit[oa]|disponibile|specificat[oa]|noto|nota)|da (definire|indicare|compilare))\s*\.?\s*$",
     re.IGNORECASE)
-MERIT = re.compile(
-    r"\b(conviene|convenient\w*|migliore|migliori|peggiore|preferibile|da preferire|consigli\w*|raccomand\w*|"
-    r"sicuramente|garantit\w*|ammissibil\w*|meno costos\w*|pi[uù] economic\w*|vincente|vantaggios\w*|svantaggios\w*)\b",
-    re.IGNORECASE)
+MERIT = sheet_rules.MERIT
 
 
 def _iso(v):
@@ -103,14 +104,7 @@ def _close(a, b):
 
 
 def _walk(node, path, errors):
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if isinstance(k, str) and k.lower() in FORBIDDEN_KEYS:
-                errors.append(f"{path}.{k}: campo non ammesso (nessuna garanzia, concessione, ammissibilità, merito creditizio, parere, consulenza, classifica, «migliore» o indicatore di rendimento o costo effettivo)")
-            _walk(v, f"{path}.{k}", errors)
-    elif isinstance(node, list):
-        for i, v in enumerate(node):
-            _walk(v, f"{path}[{i}]", errors)
+    sheet_rules.walk(node, path, errors, FORBIDDEN_KEYS, "nessuna garanzia, concessione, ammissibilità, merito creditizio, parere, consulenza, classifica, «migliore» o indicatore di rendimento o costo effettivo")
 
 
 def _check_source(src, tag, errors):
@@ -141,6 +135,7 @@ def validate(doc):
     if not isinstance(doc, dict):
         return ["radice: deve essere un oggetto"]
     _walk(doc, "$", errors)
+    sheet_rules.check_refused(doc, errors)
 
     ctx = doc.get("context")
     if not isinstance(ctx, dict):
@@ -167,19 +162,15 @@ def validate(doc):
             errors.append(f"context.declarations.{k}: nessuna conclusione di merito o garanzia")
     if not _full_date(ctx.get("as_of")):
         errors.append("context.as_of: data ISO richiesta")
+    as_of = sheet_rules.full_date(ctx.get("as_of"))
+    sheet_rules.check_unit(ctx.get("currency"), "context.currency", errors)
+    refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
 
     if doc.get("analysis_type") != "scheda_finanziamenti":
         errors.append("analysis_type: deve essere 'scheda_finanziamenti'")
 
-    outcome = doc.get("outcome")
-    if outcome not in OUTCOMES:
-        errors.append(f"outcome: esito {outcome!r} non ammesso; esiti ammessi: {OUT}")
-    elif outcome != "COMPLETO" and not _text(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo richiesto per un esito non COMPLETO")
-    elif outcome != "COMPLETO" and _placeholder(doc.get("outcome_reason")):
-        errors.append("outcome_reason: motivo reale richiesto, non un segnaposto")
-    elif isinstance(doc.get("outcome_reason"), str) and MERIT.search(doc["outcome_reason"]):
+    if isinstance(doc.get("outcome_reason"), str) and MERIT.search(doc["outcome_reason"]):
         errors.append("outcome_reason: nessuna conclusione di merito, classifica o garanzia (le avvertenze vanno in limits)")
 
     scenarios = doc.get("scenarios")
@@ -188,8 +179,7 @@ def validate(doc):
         scenarios = []
     ids = []
     doc_unexamined = False
-    flagged = False
-    data_blockers = []
+    resolvable_conflict = False   # scenario che, risolti i CONFLITTO_FONTI delle condizioni, sarebbe calcolabile
     computed = []          # (id, record, used_ranks, solid_ok, periods, partial)
     not_computed = []
     any_unresolved = False
@@ -252,8 +242,8 @@ def validate(doc):
             if st not in STATUSES:
                 errors.append(f"{ttag}.status: stato {st!r} non ammesso; stati ammessi: {VOC}")
             u = t.get("unit")
-            if u is not None and (not _text(u) or _placeholder(u)):
-                errors.append(f"{ttag}.unit: testo oppure null (non un segnaposto)")
+            if u is not None and (not _text(u) or _placeholder(u) or sheet_rules.unit_placeholder(u)):
+                errors.append(f"{ttag}.unit: testo oppure null (non un segnaposto come «valuta non indicata»)")
                 u = None
             if name in ("periodic_rate", "periods") and u is not None and u not in PERIODS:
                 errors.append(f"{ttag}.unit: unità del periodo, una tra {sorted(PERIODS)} (nessuna conversione automatica)")
@@ -282,38 +272,15 @@ def validate(doc):
                     errors.append(f"{ttag}: NON_APPLICABILE non ammesso per una condizione essenziale del calcolo")
             elif st in ("MANCANTE", "NON_APPLICABILE", "CONFLITTO_FONTI"):
                 errors.append(f"{ttag}: con un valore presente lo stato non può essere {st}")
-            src = t.get("source")
-            src_ok = False
-            if src is not None:
-                src_ok = _check_source(src, f"{ttag}.source", errors)
-                if src_ok and src.get("kind") == "documento" and src.get("examined") is False:
-                    doc_unexamined = True
-            if st == "VERIFICATO" and not (src_ok and src.get("kind") == "documento" and src.get("examined") is True and _iso(src.get("date"))):
-                errors.append(f"{ttag}: VERIFICATO richiede un documento esaminato e datato (una dichiarazione in chat non è mai VERIFICATO)")
-            if st == "DICHIARATO" and not src_ok:
-                errors.append(f"{ttag}: DICHIARATO richiede un riferimento (messaggio o data) in source.ref")
-            conf = t.get("conflict_sources")
-            if st == "CONFLITTO_FONTI":
-                good = []
-                if isinstance(conf, list):
-                    for j, c in enumerate(conf):
-                        if _check_source(c, f"{ttag}.conflict_sources[{j}]", errors) and c.get("kind") == "documento" and c.get("examined") is True:
-                            good.append(c["ref"])
-                if len(set(good)) < 2:
-                    errors.append(f"{ttag}: CONFLITTO_FONTI richiede almeno due fonti documentali distinte ed esaminate in conflict_sources")
-            elif conf is not None:
-                errors.append(f"{ttag}.conflict_sources: ammesso solo con stato CONFLITTO_FONTI")
-            if st in ("CONFLITTO_FONTI", "NON_VERIFICABILE"):
-                flagged = True
-            if st in UNRESOLVED:
+            _src_ok, unex = sheet_rules.status_source(st, t.get("source"), ttag, errors, as_of)
+            doc_unexamined = doc_unexamined or unex
+            sheet_rules.check_conflict(st, t.get("conflict_sources"), val is not None, ttag, errors, as_of)
+            # contano solo le condizioni essenziali per il tipo o usate nel calcolo: una condizione informativa
+            # (garanzia richiesta, contributo, valore del bene) registrata MANCANTE non cambia l'esito
+            if st in UNRESOLVED and name not in INFO_ONLY and (name in ESSENTIAL.get(stype, ()) or name in TERMS - INFO_ONLY):
                 any_unresolved = True
 
         # calcolo (solo da condizioni note, usabili e nell'unità del periodo/valuta della scheda)
-        ess = ESSENTIAL.get(stype, ())
-        for name in ess:
-            t = terms.get(name)
-            if isinstance(t, dict) and (t.get("status") == "MANCANTE" or (t.get("value") is not None and not usable(t, name) and name != "collateral")):
-                data_blockers.append(f"{sid}.{name}")
         g = lambda n: terms.get(n) if isinstance(terms.get(n), dict) else None   # noqa: E731
 
         def resolved(n):
@@ -330,18 +297,17 @@ def validate(doc):
         used = []
         if stype in ("credito", "finanza_agevolata") and all(g(n) and usable(g(n), n) for n in ("principal", "periodic_rate", "periods")):
             if g("principal")["value"] > 0:
-                rows = investment.loan_schedule(g("principal")["value"], g("periodic_rate")["value"], g("periods")["value"])
+                summ = investment.loan_summary(g("principal")["value"], g("periodic_rate")["value"], g("periods")["value"])
                 fee = resolved("upfront_fee")
-                repaid = math.fsum(r["payment"] for r in rows)
-                rec = {"method": "loan_schedule", "installment": rows[0]["payment"],
-                       "total_interest": math.fsum(r["interest"] for r in rows),
-                       "total_nominal_outflows": None if fee is None else repaid + fee}
+                rec = {"method": "loan_schedule", "installment": summ["installment"],
+                       "total_interest": summ["total_interest"],
+                       "total_nominal_outflows": None if fee is None else investment.sum_nominal([summ["total_payments"], fee])}
                 used = [n for n in ("principal", "periodic_rate", "periods") ] + (["upfront_fee"] if fee is not None and g("upfront_fee") and usable(g("upfront_fee"), "upfront_fee") else [])
         elif stype == "leasing" and all(g(n) and usable(g(n), n) for n in ("installment", "periods")):
             parts = [resolved(n) for n in ("advance_payment", "redemption", "upfront_fee")]
             n_per = g("periods")["value"]
             rec = {"method": "pagamenti_espliciti", "installment": g("installment")["value"], "total_interest": None,
-                   "total_nominal_outflows": None if any(p is None for p in parts) else math.fsum(parts) + g("installment")["value"] * n_per}
+                   "total_nominal_outflows": None if any(p is None for p in parts) else investment.sum_nominal(parts + [g("installment")["value"]] * n_per)}
             used = ["installment", "periods"] + [n for n in ("advance_payment", "redemption", "upfront_fee") if g(n) and usable(g(n), n)]
         elif stype == "autofinanziamento" and g("principal") and usable(g("principal"), "principal"):
             rec = {"method": "fondi_propri", "installment": None, "total_interest": None,
@@ -349,12 +315,18 @@ def validate(doc):
             used = ["principal"]
         if rec is None:
             not_computed.append(sid)
+            needed = REQUIRED.get(stype, ())
+            in_conflict = [n for n in needed if g(n) and g(n).get("status") == "CONFLITTO_FONTI"
+                           and g(n).get("unit") == (ctx_cur if n in AMOUNT_TERMS else unit) and g(n).get("unit") is not None]
+            if in_conflict and all(n in in_conflict or (g(n) and usable(g(n), n)) for n in needed):
+                resolvable_conflict = True
             continue
         ranks = [RANK[g(n)["status"]] for n in used]
         scen_partial = rec["total_nominal_outflows"] is None or any(
-            isinstance(t, dict) and t.get("status") in UNRESOLVED for t in terms.values())
+            isinstance(t, dict) and t.get("status") in UNRESOLVED for n, t in terms.items() if n not in INFO_ONLY)
         periods_t = g("periods") if g("periods") and usable(g("periods"), "periods") else None
-        computed.append((sid, rec, min(ranks), all(g(n)["status"] in SOLID for n in used), periods_t["value"] if periods_t else None, scen_partial))
+        computed.append((sid, rec, min(ranks), all(g(n)["status"] in SOLID for n in used), periods_t["value"] if periods_t else None, scen_partial,
+                         [(n, g(n)["status"], stype) for n in used]))
 
     results = doc.get("results")
     limits = doc.get("limits")
@@ -363,16 +335,8 @@ def validate(doc):
     if not computed:
         if results not in (None, {}):
             errors.append("results: senza scenari calcolabili (condizioni note, valuta e unità del periodo coerenti) non si calcola nulla (results null)")
-        if outcome in OUTCOMES and outcome not in BLOCKED:
-            errors.append("outcome: senza scenari calcolabili l'esito è BLOCCATO_DA_DATI o BLOCCATO_DA_FONTI")
-    elif outcome in BLOCKED and results not in (None, {}):
-        errors.append("results: con esito bloccato i risultati sono null (nessun calcolo)")
-    if outcome == "BLOCCATO_DA_FONTI":
-        if not (flagged or doc_unexamined):
-            errors.append("outcome BLOCCATO_DA_FONTI richiede una condizione CONFLITTO_FONTI o NON_VERIFICABILE oppure un documento citato e non esaminato; altrimenti BLOCCATO_DA_DATI")
-        elif data_blockers or not scenarios:
-            errors.append(f"outcome BLOCCATO_DA_FONTI: mancano condizioni che l'utente può dare in chat ({sorted(data_blockers)}) o non ci sono scenari; la precedenza è BLOCCATO_DA_DATI e il documento mancante va nel motivo")
-    if not computed or outcome in BLOCKED or outcome not in OUTCOMES:
+        # BLOCCATO_DA_FONTI solo se uno scenario, risolti i conflitti fra documenti, sarebbe calcolabile
+        sheet_rules.check_outcome(doc, False, resolvable_conflict, [], errors)
         return errors
 
     if not isinstance(results, dict):
@@ -383,7 +347,7 @@ def validate(doc):
     if not isinstance(by, list) or [e.get("scenario_id") if isinstance(e, dict) else None for e in by] != [c[0] for c in computed]:
         errors.append(f"results.by_scenario: un elemento per ogni scenario calcolato, nell'ordine di input (nessuna classifica): {[c[0] for c in computed]!r}")
     else:
-        for e, (sid, rec, lim, _solid, _per, sp) in zip(by, computed):
+        for e, (sid, rec, lim, _solid, _per, sp, _used) in zip(by, computed):
             tag = f"results.by_scenario[{sid}]"
             if e.get("method") != rec["method"]:
                 errors.append(f"{tag}.method: ricalcolo = {rec['method']!r}")
@@ -419,20 +383,25 @@ def validate(doc):
     if not limits_ok:
         errors.append("limits: elenco non vuoto di limiti e avvertenze richiesto")
 
-    if outcome == "COMPLETO":
-        if len(scenarios) < 2:
-            errors.append("outcome COMPLETO incompatibile con un solo scenario: un confronto richiede almeno due strutture (PARZIALE)")
-        if partial or not_computed:
-            errors.append("outcome COMPLETO incompatibile con scenari non calcolabili o con condizioni mancanti o non risolte")
-        if any_unresolved:
-            errors.append("outcome COMPLETO incompatibile con condizioni MANCANTE, DA_CONFERMARE, CONFLITTO_FONTI o NON_VERIFICABILE")
-        if doc_unexamined:
-            errors.append("outcome COMPLETO incompatibile con documenti citati e non esaminati")
-        if not all(c[3] for c in computed):
-            errors.append("outcome COMPLETO richiede condizioni usate nel calcolo solo VERIFICATO, DICHIARATO o DECISIONE_APPROVATA (non IPOTESI, PROPOSTA o DA_CONFERMARE)")
-        if (ctx_cur is None or unit is None or horizon is None or ctx.get("perspective") is None or ctx.get("baseline") is None
-                or any(decl.get(k) is None for k in DECLARATIONS)):
-            errors.append("outcome COMPLETO incompatibile con perimetro incompleto (valuta, periodo, orizzonte, prospettiva, baseline, imposte, inflazione, contributi)")
+    # esito (regola comune, sheet_rules): almeno uno scenario calcolato; lacune per COMPLETO
+    out_gaps = []
+    if len(scenarios) < 2:
+        out_gaps.append("un solo scenario (un confronto richiede almeno due strutture)")
+    if not_computed:
+        out_gaps.append("scenari non calcolabili: " + ", ".join(str(x) for x in not_computed))
+    if partial or any_unresolved:
+        out_gaps.append("condizioni MANCANTE, DA_CONFERMARE, CONFLITTO_FONTI o NON_VERIFICABILE o totale non determinabile")
+    for c in computed:
+        for n, st, stype in c[6]:
+            label = f"scenario {c[0]}: {n}"
+            if stype == "autofinanziamento":
+                sheet_rules.choice_gap(st, label + " (fondi propri scelti dall'utente)", out_gaps)
+            else:
+                sheet_rules.fact_gap(st, label, out_gaps)
+    if doc_unexamined:
+        out_gaps.append("documenti citati e non esaminati")
+    sheet_rules.scope_gaps(ctx, REF_FIELDS, out_gaps)
+    sheet_rules.check_outcome(doc, True, False, out_gaps, errors)
     return errors
 
 

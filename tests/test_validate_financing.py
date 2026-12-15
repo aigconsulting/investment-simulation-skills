@@ -6,6 +6,7 @@ import unittest
 
 from scripts.validate_financing import validate
 from scripts import investment
+from tests.complete_fixtures import complete_financing
 
 EXAMPLE = pathlib.Path(__file__).resolve().parents[1] / "financing-scenario-comparator" / "references" / "example-financing.json"
 DOC_SRC = {"kind": "documento", "ref": "Offerta della banca A del 2026-02-10", "date": "2026-02-10", "examined": True}
@@ -26,28 +27,8 @@ def term(v, u, st, src=None, note=None):
 
 
 def complete():
-    """Due scenari (credito e leasing) con tutte le condizioni dichiarate o verificate e perimetro pieno."""
-    d = sample()
-    d["scenarios"] = [scn(d, "S2"), scn(d, "S3")]
-    b, c = d["scenarios"]
-    b["note"] = None
-    b["terms"] = {"principal": term(100000, "EUR", "VERIFICATO", copy.deepcopy(DOC_SRC)),
-                  "periodic_rate": term(0.06, "anno", "VERIFICATO", copy.deepcopy(DOC_SRC)),
-                  "periods": term(5, "anno", "VERIFICATO", copy.deepcopy(DOC_SRC)),
-                  "upfront_fee": term(0, "EUR", "DICHIARATO", copy.deepcopy(MSG_SRC)),
-                  "collateral": term("fideiussione dei soci", None, "DICHIARATO", copy.deepcopy(MSG_SRC))}
-    d["context"]["declarations"]["contributions"] = "nessun contributo previsto"
-    rb = investment.loan_schedule(100000, 0.06, 5)
-    d["outcome"] = "COMPLETO"
-    d["outcome_reason"] = None
-    d["results"] = {"by_scenario": [
-        {"scenario_id": "S2", "method": "loan_schedule", "installment": rb[0]["payment"],
-         "total_interest": math.fsum(r["interest"] for r in rb), "total_nominal_outflows": math.fsum(r["payment"] for r in rb),
-         "status": "DICHIARATO"},
-        {"scenario_id": "S3", "method": "pagamenti_espliciti", "installment": 22000, "total_interest": None,
-         "total_nominal_outflows": 125000, "status": "DICHIARATO"}],
-        "not_computed_ids": [], "comparable_horizon": True, "partial": False}
-    return d
+    """Due scenari (credito e leasing) con condizioni lette in offerte esaminate e perimetro pieno (tests/complete_fixtures)."""
+    return complete_financing()[1]
 
 
 class ValidateFinancing(unittest.TestCase):
@@ -127,7 +108,8 @@ class ValidateFinancing(unittest.TestCase):
         a = sample(); r = a["results"]["by_scenario"][3]
         r["total_nominal_outflows"] -= 15000
         self.bad(a, "total_nominal_outflows")
-        a = sample(); scn(a, "S4")["terms"]["grant_amount"].update(value=40000, status="DECISIONE_APPROVATA")
+        a = sample(); scn(a, "S4")["terms"]["grant_amount"].update(value=40000, status="DECISIONE_APPROVATA",
+                                                             source=copy.deepcopy(DOC_SRC))
         self.assertEqual(validate(a), [])  # anche concesso, non riduce i pagamenti: resta un dato a parte
 
     def test_no_ranking_order_or_fields(self):
@@ -163,8 +145,15 @@ class ValidateFinancing(unittest.TestCase):
     def test_result_status_not_better_than_terms(self):
         a = sample(); a["results"]["by_scenario"][1]["status"] = "DICHIARATO"
         self.bad(a, "migliore del più debole")
+        # garanzia richiesta MANCANTE e contributo IPOTESI sono informativi (mai usati nel calcolo): non limitano lo stato
         a = sample(); a["results"]["by_scenario"][3]["status"] = "DICHIARATO"
-        self.bad(a, "al massimo DA_CONFERMARE")
+        self.assertEqual(validate(a), [])
+        # una condizione usata nel calcolo ancora da confermare lo limita
+        a = sample(); scn(a, "S4")["terms"]["periodic_rate"]["status"] = "DA_CONFERMARE"
+        a["results"]["by_scenario"][3]["status"] = "DICHIARATO"
+        self.bad(a, "DICHIARATO migliore")
+        a["results"]["by_scenario"][3]["status"] = "DA_CONFERMARE"
+        self.assertEqual(validate(a), [])
         a = sample(); a["results"]["by_scenario"][0]["status"] = "VERIFICATO"
         self.bad(a, "migliore del più debole")
 
@@ -184,7 +173,7 @@ class ValidateFinancing(unittest.TestCase):
 
     def test_outcome_rules(self):
         a = sample(); a["outcome_reason"] = None
-        self.bad(a, "motivo richiesto")
+        self.bad(a, "motivo reale richiesto")
         a = sample(); a["outcome"] = "FINITO"
         self.bad(a, "esiti ammessi")
         a = sample(); a["outcome"] = "COMPLETO"
@@ -194,7 +183,7 @@ class ValidateFinancing(unittest.TestCase):
         a["outcome"] = "BLOCCATO_DA_DATI"
         self.assertEqual(validate(a), [])
         a["outcome"] = "BLOCCATO_DA_FONTI"
-        self.bad(a, "richiede una condizione CONFLITTO_FONTI")
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
 
     def test_blocked_by_sources_only_without_data_gaps(self):
         a = sample(); a["results"] = None
@@ -207,15 +196,22 @@ class ValidateFinancing(unittest.TestCase):
         t["upfront_fee"].update(status="CONFLITTO_FONTI", conflict_sources=[copy.deepcopy(DOC_SRC), copy.deepcopy(DOC_SRC_B)])
         self.assertEqual(validate(a), [])
         t["periods"].update(value=None, status="MANCANTE")
-        self.bad(a, "la precedenza è BLOCCATO_DA_DATI")
+        self.bad(a, "l'esito è BLOCCATO_DA_DATI")
 
     def test_complete_conditions(self):
         a = complete(); a["scenarios"] = a["scenarios"][:1]; a["results"]["by_scenario"] = a["results"]["by_scenario"][:1]
         a["results"]["comparable_horizon"] = None
         self.bad(a, "un solo scenario")
         a = complete(); scn(a, "S3")["terms"]["installment"].update(status="IPOTESI", source=None)
-        self.bad(a, "COMPLETO richiede condizioni usate nel calcolo solo")
+        a["results"]["by_scenario"][1]["status"] = "IPOTESI"
+        self.bad(a, "scenario S3: installment IPOTESI")
+        a = complete(); scn(a, "S2")["terms"]["upfront_fee"].update(status="DICHIARATO", source=copy.deepcopy(MSG_SRC))
+        a["results"]["by_scenario"][0]["status"] = "DICHIARATO"
+        self.bad(a, "scenario S2: upfront_fee DICHIARATO (per COMPLETO serve VERIFICATO)")
+        # tema 5: una condizione non essenziale e non usata (garanzia richiesta) registrata MANCANTE non cambia l'esito
         a = complete(); scn(a, "S2")["terms"]["collateral"].update(value=None, status="MANCANTE", source=None)
+        self.assertEqual(validate(a), [])
+        a = complete(); scn(a, "S2")["terms"]["upfront_fee"].update(status="DA_CONFERMARE")
         self.bad(a, "COMPLETO incompatibile")
         a = complete(); a["context"]["perspective"] = None
         self.bad(a, "perimetro incompleto")
