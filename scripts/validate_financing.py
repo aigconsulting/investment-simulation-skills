@@ -31,9 +31,11 @@ OUTCOMES = {"COMPLETO", "PARZIALE", "BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 BLOCKED = {"BLOCCATO_DA_DATI", "BLOCCATO_DA_FONTI"}
 PERIODS = {"anno", "semestre", "trimestre", "mese"}
 TYPES = {"autofinanziamento", "credito", "leasing", "finanza_agevolata", "altro"}
-AMOUNT_TERMS = {"principal", "upfront_fee", "advance_payment", "installment", "redemption", "grant_amount"}
+AMOUNT_TERMS = {"principal", "upfront_fee", "advance_payment", "installment", "redemption", "grant_amount", "asset_value"}
 TERMS = AMOUNT_TERMS | {"periodic_rate", "periods", "collateral"}
-OPTIONAL_NA = {"upfront_fee", "advance_payment", "redemption", "grant_amount", "collateral"}   # possono non esistere
+OPTIONAL_NA = {"upfront_fee", "advance_payment", "redemption", "grant_amount", "collateral", "asset_value"}   # possono non esistere
+# registrate ma mai usate nei calcoli: valore del bene in leasing, contributo, garanzia richiesta
+INFO_ONLY = {"asset_value", "grant_amount", "collateral"}
 ESSENTIAL = {
     "autofinanziamento": ("principal",),
     "credito": ("principal", "periodic_rate", "periods", "upfront_fee"),

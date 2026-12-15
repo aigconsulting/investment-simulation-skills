@@ -3,6 +3,7 @@
 Usate da tutti i validatori di scripts/: forma delle fonti, richieste rifiutate, frasi di merito,
 segnaposti, riferimenti del perimetro ed esito atteso. Standard library soltanto.
 """
+import math
 import re
 
 # Frasi di merito vietate nei campi descrittivi (anche negate: le avvertenze vanno in limits).
@@ -250,3 +251,76 @@ def check_period_text(obj, tag, errors):
     v = obj.get("period_text")
     if v is not None and (not text(v) or placeholder(v)):
         errors.append(f"{tag}.period_text: data o periodo come scritti dall'utente («gennaio», «tra tre mesi», «a fine vita»), mai convertiti, oppure null")
+
+
+# ---------------------------------------------------------------------------
+# Tasso di sconto (return e sensitivity): nessuna conversione, nessuna assunzione sul periodo
+
+STATUSES = {
+    "VERIFICATO", "DICHIARATO", "DA_CONFERMARE", "NON_VERIFICABILE", "CONFLITTO_FONTI",
+    "IPOTESI", "PROPOSTA", "DECISIONE_APPROVATA", "MANCANTE", "NON_APPLICABILE",
+}
+PERIODS = {"anno", "semestre", "trimestre", "mese"}
+BASES = {"nominale", "reale"}
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def check_discount_rate(doc, unit, as_of, errors):
+    """Ritorna (oggetto, valore applicabile o None, stato). Tasso con valore solo se periodo dei flussi e del tasso
+    sono dichiarati e coincidono; dichiarato in altro periodo (o senza periodo) in declared_rate_percent, non applicato."""
+    _text = text
+    dr = doc.get("discount_rate")
+    rate = None
+    rate_status = None
+    if not isinstance(dr, dict):
+        errors.append("discount_rate: oggetto richiesto (value null se non fornito)")
+        return {}, None, None
+    rate_status = dr.get("status")
+    if rate_status not in STATUSES:
+        errors.append(f"discount_rate.status: stato {rate_status!r} non ammesso; stati ammessi: {', '.join(sorted(STATUSES))}")
+    rate = dr.get("value")
+    if rate is not None:
+        if not _num(rate) or rate <= -1:
+            errors.append("discount_rate.value: frazione per periodo maggiore di -1 oppure null")
+            rate = None
+        if unit is None or dr.get("period") is None:
+            errors.append("discount_rate: periodo dei flussi o del tasso non dichiarato: il tasso non si applica (value null, DA_CONFERMARE, BLOCCATO_DA_DATI), non si assume lo stesso periodo")
+        elif dr.get("period") != unit:
+            errors.append("discount_rate.period: deve coincidere con context.period_unit (nessuna conversione automatica di tassi annuali in periodali)")
+        if dr.get("basis") is not None and dr.get("basis") not in BASES:
+            errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
+        elif dr.get("basis") is not None and not quoted(dr.get("basis_ref")):
+            errors.append("discount_rate.basis_ref: citazione letterale («…») di chi ha detto nominale o reale; senza, basis è null (non si deduce)")
+        if rate_status in ("MANCANTE", "NON_APPLICABILE"):
+            errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
+    elif rate_status not in ("MANCANTE", "CONFLITTO_FONTI") and not (rate_status == "DA_CONFERMARE" and dr.get("declared_rate_percent") is not None):
+        errors.append("discount_rate: value null richiede stato MANCANTE o CONFLITTO_FONTI (DA_CONFERMARE solo con il tasso dichiarato registrato in declared_rate_percent)")
+    decl_rate = dr.get("declared_rate_percent")
+    if decl_rate is not None:
+        if rate is not None:
+            errors.append("discount_rate.declared_rate_percent: ammesso solo con value null (tasso dichiarato in un periodo diverso, non applicato)")
+        if not _num(decl_rate) or decl_rate <= -100:
+            errors.append("discount_rate.declared_rate_percent: percentuale numerica maggiore di -100 oppure null")
+        dp = dr.get("declared_period")
+        if dp is not None and dp not in PERIODS:
+            errors.append(f"discount_rate.declared_period: uno tra {sorted(PERIODS)} oppure null se l'utente non ha indicato il periodo del tasso")
+        elif dp is not None and unit is not None and dp == unit:
+            errors.append("discount_rate.declared_period: coincide con context.period_unit, usare value (frazione per periodo)")
+        src = dr.get("source")
+        if not (isinstance(src, dict) and _text(src.get("ref"))):
+            errors.append("discount_rate.declared_rate_percent: richiede source.ref (messaggio o data in cui l'utente l'ha dichiarato); mai VERIFICATO")
+        unconfirmed = dp is None or unit is None
+        if rate_status != ("DA_CONFERMARE" if unconfirmed else "MANCANTE"):
+            errors.append("discount_rate: tasso dichiarato non applicato: stato DA_CONFERMARE se il periodo del tasso o dei flussi non è dichiarato, altrimenti MANCANTE (nessuna conversione)")
+    elif dr.get("declared_period") is not None:
+        errors.append("discount_rate.declared_period: senza declared_rate_percent non ha senso")
+    if rate is None and rate_status == "DA_CONFERMARE" and decl_rate is None:
+        errors.append("discount_rate: DA_CONFERMARE con value null richiede declared_rate_percent")
+    status_source(rate_status, dr.get("source"), "discount_rate", errors, as_of)
+    check_conflict(rate_status, dr.get("conflict_sources"), dr.get("value") is not None, "discount_rate", errors, as_of)
+    if rate_status in ("CONFLITTO_FONTI",) or (rate is not None and (unit is None or dr.get("period") != unit)):
+        rate = None
+    return dr, rate, rate_status

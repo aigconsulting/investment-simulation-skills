@@ -155,37 +155,48 @@ def validate(doc):
             errors.append("flows: valori null richiedono stato MANCANTE (o CONFLITTO_FONTI con le fonti in conflict_sources)")
         _check_source(flows, "flows", errors, as_of, has_value=flows.get("values") is not None)
 
-    # tasso
-    dr = doc.get("discount_rate")
-    rate = None
-    rate_status = None
-    if not isinstance(dr, dict):
-        errors.append("discount_rate: oggetto richiesto (value null se non fornito)")
+    # periodo non dichiarato (regola unica, come sensitivity): niente calcoli, flussi al massimo DA_CONFERMARE
+    if values is not None and (unit is None or horizon is None):
+        if RANK.get(flows_status, 0) > RANK["DA_CONFERMARE"]:
+            errors.append("flows: periodo o orizzonte non dichiarati dall'utente: stato DA_CONFERMARE (o IPOTESI), non " + str(flows_status))
+        values = None
+        no_period = True
     else:
-        rate_status = dr.get("status")
-        if rate_status not in STATUSES:
-            errors.append("discount_rate.status: fuori dal vocabolario comune")
-        rate = dr.get("value")
-        if rate is not None:
-            if not _num(rate) or rate <= -1:
-                errors.append("discount_rate.value: frazione per periodo maggiore di -1 oppure null")
-                rate = None
-            if dr.get("period") != unit:
-                errors.append("discount_rate.period: deve coincidere con context.period_unit (nessuna conversione automatica di tassi annuali in periodali)")
-            if dr.get("basis") is not None and dr.get("basis") not in BASES:
-                errors.append(f"discount_rate.basis: uno tra {sorted(BASES)} oppure null se l'utente non l'ha indicato (non si deduce)")
-            elif dr.get("basis") is not None and not sheet_rules.quoted(dr.get("basis_ref")):
-                errors.append("discount_rate.basis_ref: citazione letterale («…») di chi ha detto nominale o reale; senza, basis è null (non si deduce)")
-            if rate_status in ("MANCANTE", "NON_APPLICABILE"):
-                errors.append("discount_rate: con un valore lo stato non può essere MANCANTE o NON_APPLICABILE")
-        elif rate_status not in ("MANCANTE", "CONFLITTO_FONTI"):
-            errors.append("discount_rate: value null richiede stato MANCANTE (o CONFLITTO_FONTI con le fonti in conflict_sources)")
-        _check_source(dr, "discount_rate", errors, as_of, has_value=rate is not None)
+        no_period = False
+
+    # tasso (regole comuni a return e sensitivity: sheet_rules.check_discount_rate)
+    dr, rate, rate_status = sheet_rules.check_discount_rate(doc, unit, as_of, errors)
+
+    # valori dichiarati da terzi (per esempio TIR di un consulente): registrati, mai ricalcolati né usati per ordinare
+    dv = doc.get("declared_values")
+    if dv is not None:
+        if not isinstance(dv, list):
+            errors.append("declared_values: elenco di {label, declared_value, unit, status, source, note} oppure assente")
+            dv = []
+        for i, v in enumerate(dv):
+            tag = f"declared_values[{i}]"
+            if not isinstance(v, dict):
+                errors.append(f"{tag}: oggetto richiesto")
+                continue
+            if not _text(v.get("label")) or sheet_rules.placeholder(v.get("label")) or sheet_rules.MERIT.search(v["label"]):
+                errors.append(f"{tag}.label: descrizione del valore dichiarato (nessuna frase di merito o classifica)")
+            if not _num(v.get("declared_value")):
+                errors.append(f"{tag}.declared_value: numero dichiarato dall'utente o dal documento (non ricalcolato)")
+            if not _text(v.get("unit")):
+                errors.append(f"{tag}.unit: unità del valore richiesta")
+            sheet_rules.check_unit(v.get("unit"), f"{tag}.unit", errors)
+            if v.get("status") not in ("DICHIARATO", "VERIFICATO"):
+                errors.append(f"{tag}.status: DICHIARATO (o VERIFICATO se letto in un documento esaminato): è un valore di terzi, non un risultato")
+            sheet_rules.status_source(v.get("status"), v.get("source"), tag, errors, as_of)
+            if v.get("source") is None:
+                errors.append(f"{tag}.source: fonte richiesta")
+            if v.get("note") is not None and (not _text(v["note"]) or sheet_rules.MERIT.search(v["note"])):
+                errors.append(f"{tag}.note: testo senza frasi di merito oppure null")
 
     results = doc.get("results")
     if values is None:
         if results not in (None, {}):
-            errors.append("results: senza flussi non si calcola nulla (results null)")
+            errors.append("results: senza flussi completi, periodo e orizzonte dichiarati non si calcola nulla (results null)")
         if outcome not in (None, "BLOCCATO_DA_DATI") and outcome in OUTCOMES:
             errors.append("outcome: senza flussi l'esito è BLOCCATO_DA_DATI")
         return errors

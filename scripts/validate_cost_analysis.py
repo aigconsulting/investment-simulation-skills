@@ -37,7 +37,7 @@ RANGE_STATUSES = {"IPOTESI", "DICHIARATO", "DA_CONFERMARE"}
 RECURRENCES = {"ogni_periodo"}
 SOURCE_KINDS = {"documento", "messaggio_utente"}
 DECLARATIONS = ("taxes", "inflation", "sunk_costs", "residual")
-REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label") + DECLARATIONS
+REF_FIELDS = ("currency", "period_unit", "horizon_periods", "perspective", "baseline", "period0_label", "items_complete") + DECLARATIONS
 RANK = {"VERIFICATO": 4, "DECISIONE_APPROVATA": 4, "DICHIARATO": 3, "DA_CONFERMARE": 2, "PROPOSTA": 1, "IPOTESI": 1,
         "NON_VERIFICABILE": 0}
 # stati ammessi per una voce con importo noto
@@ -154,6 +154,8 @@ def validate(doc):
     refs_missing = sheet_rules.check_refs(ctx, REF_FIELDS, errors)
     sheet_rules.check_period0(ctx, errors)
     ctx_cur = ctx.get("currency") if _text(ctx.get("currency")) else None
+    if ctx.get("items_complete") not in (True, False, None):
+        errors.append("context.items_complete: true se l'utente dichiara che l'elenco delle voci è completo (con citazione), false se dice che mancano voci, null se non lo dice")
 
     if doc.get("analysis_type") != "scheda_costi":
         errors.append("analysis_type: deve essere 'scheda_costi'")
@@ -240,6 +242,11 @@ def validate(doc):
             errors.append(f"{tag}.incurred_on: data AAAA, AAAA-MM o AAAA-MM-GG oppure null")
         elif inc is not None and (tr != "sunk_cost" or per is not None):
             errors.append(f"{tag}.incurred_on: ammesso solo per un costo sunk_cost (già sostenuto) con period null")
+        approx = it.get("approximate")
+        if approx not in (None, False, True):
+            errors.append(f"{tag}.approximate: true per un importo indicativo («circa 4.000») oppure null")
+        elif approx is True and (amount is None or st not in ("IPOTESI", "DICHIARATO")):
+            errors.append(f"{tag}.approximate: importo indicativo dell'utente («circa X»): amount X, stato IPOTESI (o DICHIARATO se lo riporta un documento), mai VERIFICATO")
         rng = it.get("amount_range")
         if rng is not None:
             if amount is not None:

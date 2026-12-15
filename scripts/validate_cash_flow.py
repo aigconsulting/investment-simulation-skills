@@ -275,6 +275,11 @@ def validate(doc):
             errors.append(f"{tag}.recurrence: ogni_periodo oppure null")
         elif rec is not None and it.get("period") is not None:
             errors.append(f"{tag}.recurrence: un flusso ricorrente senza orizzonte ha period null (con orizzonte noto: una voce per periodo)")
+        approx = it.get("approximate")
+        if approx not in (None, False, True):
+            errors.append(f"{tag}.approximate: true per un importo indicativo («circa 4.000») oppure null")
+        elif approx is True and (amount is None or st not in ("IPOTESI", "DICHIARATO")):
+            errors.append(f"{tag}.approximate: importo indicativo dell'utente («circa X»): amount X, stato IPOTESI (o DICHIARATO se lo riporta un documento), mai VERIFICATO")
         rng = it.get("amount_range")
         if rng is not None:
             if amount is not None:
@@ -315,7 +320,9 @@ def validate(doc):
             errors.append(f"{tag}: con un importo presente lo stato non può essere {st}")
         if amount == 0 and st not in SOLID:
             errors.append(f"{tag}.amount: zero ammesso solo se dichiarato o verificato con fonte (non per riempire un dato ignoto)")
-        excluded_by_choice = basis == "contabile" or (cat == "contributo" and st not in GRANTED)
+        # uno zero dichiarato senza periodo («smaltimento a costo zero») non sposta nessun periodo: registrato, non una lacuna
+        zero_no_period = amount == 0 and per is None and st in SOLID and rec is None
+        excluded_by_choice = basis == "contabile" or (cat == "contributo" and st not in GRANTED) or zero_no_period
         summable = (dire in DIRECTIONS and basis == "cassa" and cur is not None and ctx_cur is not None and cur == ctx_cur
                     and per is not None and derived is None and rec is None and st in WITH_AMOUNT
                     and not (cat == "contributo" and st not in GRANTED)
